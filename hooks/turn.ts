@@ -243,12 +243,13 @@ export const applyPage = (d: Doc, page: Page, now: number): Doc => {
   const seen: Doc['seen'] = {}
   const matched = new Set<string>()
   let gone = d.gone
-  // 先按行 id 认。这一行已经改成别的事（换了编号或事项）、原来那件事在另一个新行上，说明是复制后改了原来那行：跟着事走，不跟着行走。
-  const isReused = (id: string, s: Seen) => rows.some(x => x.id === id && (!isSameItem(s, x) || x.topic.text !== s.topic)) && rows.some(x => !d.seen[x.id] && isSameItem(s, x) && x.topic.text === s.topic)
+  // 先按行 id 认。这一行已经改成别的事（换了编号、事项，或不再派给我）、原来那件事在另一个新行上，说明是复制后改了原来那行：跟着事走，不跟着行走。
+  const isStill = (s: Seen, x: Row) => isSameItem(s, x) && x.topic.text === s.topic && isMineRow(x) === s.isMine
+  const isReused = (id: string, s: Seen) => rows.some(x => x.id === id && !isStill(s, x)) && rows.some(x => !d.seen[x.id] && isStill(s, x))
   const recall = (r: Row): [string, Seen] | [] => {
     const own = d.seen[r.id]
     if (own && !isReused(r.id, own)) return [r.id, own]
-    return Object.entries(d.seen).find(([id, s]) => isSameItem(s, r) && !matched.has(id) && (isReused(id, s) ? s.topic === r.topic.text : !rows.some(x => x.id === id))) ?? []
+    return Object.entries(d.seen).find(([id, s]) => isSameItem(s, r) && !matched.has(id) && (isReused(id, s) ? isStill(s, r) : !rows.some(x => x.id === id))) ?? []
   }
   for (const [i, r] of rows.entries()) {
     const [oldId, old] = recall(r)
@@ -261,7 +262,8 @@ export const applyPage = (d: Doc, page: Page, now: number): Doc => {
     // 和同一张表里别的行编号一样（多半是复制来当模板、还没改）：只认见过的那行，都没见过就认上面那行。
     // 派的人不同、事项也不同，是两个人同时加的撞了编号，算两件。
     const isClash = (x: Row) => x.topic.text !== r.topic.text && askerOf(base, x).name !== askerOf(base, r).name
-    if (!old && rows.some((x, n) => x !== r && x.table === r.table && (d.seen[x.id] || n < i) && isSameItem({ no: x.no, topic: x.topic.text }, r) && !isClash(x))) continue
+    // 早就见过的行不是新复制来的：原来那件搬走了，这是新的一件。
+    if (!old && !d.seen[r.id] && rows.some((x, n) => x !== r && x.table === r.table && (d.seen[x.id] || n < i) && isSameItem({ no: x.no, topic: x.topic.text }, r) && !isClash(x))) continue
     const state = r.state.text
     const isMine = isMineRow(r)
     const asker = askerOf(base, r)
@@ -273,7 +275,8 @@ export const applyPage = (d: Doc, page: Page, now: number): Doc => {
     const used = old?.reasons ?? []
     const fresh = isSentBack && !isSame ? d.threads.filter(t => r.threads.includes(t.id) && !t.isResolved && !t.last.isSelf && !used.includes(threadKey(t)) && (asker.isTyped || (t.last.by !== undefined && t.last.by === asker.id))).sort((a, b) => b.last.seq - a.last.seq)[0] : undefined
     // 原来那件事换到别的行上去了：这一行是新的一件，不能还用那件的 uid。
-    const uid = old?.uid ?? (d.seen[r.id] ? `${r.id}+${now}` : r.id)
+    const isTaken = [...Object.values(d.seen), ...Object.values(seen)].some(s => s.uid === r.id)
+    const uid = old?.uid ?? (isTaken ? `${r.id}+${now}` : r.id)
     // 派的人自己先留着的，没退回过：派过来时照样查缺。
     const isKept = isMine && state === '待补充' && (isSame ? old.isKept === true : r.reply.text.startsWith(KEPT))
     seen[r.id] = {
@@ -377,7 +380,7 @@ export const itemsOf = (d: Doc): Item[] => {
   // 上一版存下的行没有编号那一格，等重读。
   const tidy = d.isOwner && d.rows.every(r => r.mark) ? tidyOf(d.rows, d.top ?? 0, d.held ?? {}) : undefined
   for (const { row: r, why } of tidy?.stuck ?? []) {
-    if (d.seen[r.id]) item('bad', `${r.id}/${why}`, r.id, '', `${place}第 ${r.line} 行`, why === 'same' ? `编号 ${r.no} 和别的行一样，分不清是哪件的，改一个就好` : `编号${r.no ? ` ${r.no} 要换一个` : '还空着'}，上面挂着评论，插件不敢动，直接在文档里改就好`, 0)
+    if (d.seen[r.id]) item('bad', `${r.id}/${why}`, r.id, '', `${place}第 ${r.line} 行`, why === 'same' ? `编号 ${r.no} 和别的行一样，分不清是哪件的，改一个就好` : why === 'twin' ? '和别的行是同一件事、同一个人，没给编号；是两件就把事项写清楚，多余的删掉' : `编号${r.no ? ` ${r.no} 要换一个` : '还空着'}，上面挂着评论，插件不敢动，直接在文档里改就好`, 0)
   }
   for (const r of d.rows) {
     const fault = faultOf(r)

@@ -156,40 +156,59 @@ test('av_tidy_template_gets_a_number_once_changed', async ($, on) => {
   await clock.advance(80_000)
   expect(table(d)).toEqual(['T1|事项T1', 'T2|另一件'])
 })
-// U3.4 没编号的也一样：同一件事、同一个人的两行，只给一行编号；派给两个人的是两件
-for (const [name, second, want] of [
-  ['same_person', '@老陈', ['T1|同一件', '|同一件']],
-  ['two_people', '@小王', ['T1|同一件', 'T2|同一件']],
+// U3.4 没编号的也一样：同一件事、同一个人的两行，多半有一行是模板，都不编号，告诉文档主人；派给两个人的是两件
+for (const [name, rows, want, told] of [
+  ['same_person', [row('', { topic: '同一件' }), row('', { topic: '同一件' })], ['|同一件', '|同一件'], 1],
+  ['same_as_a_numbered_one', [row('T1', { topic: '同一件' }), row('', { topic: '同一件' })], ['T1|同一件', '|同一件'], 1],
+  ['two_people', [row('', { topic: '同一件' }), row('', { topic: '同一件', who: '@小王' })], ['T1|同一件', 'T2|同一件'], 0],
 ] as const) test(`av_tidy_template_without_number_${name}`, async ($, on) => {
-  const d = mine(row('', { topic: '同一件' }), row('', { topic: '同一件', who: second }))
+  const d = mine(...rows.map(r => ({ ...r })))
   const { clock } = world(on, [d])
   await open($, clock)
   await clock.advance(3 * 60_000)
   expect(table(d).slice(0, 2)).toEqual([...want])
+  expect((await lines($)).filter(l => l.startsWith('出错')).length).toBe(told)
 })
-// U3.5 把原来那件复制到下面、再把上面那行改成新事：编号和提醒都跟着原来那件走
-test('av_tidy_number_stays_with_the_item', async ($, on) => {
+// U3.5 复制一行，再把原来那行改成新事：编号和提醒都跟着原来那件走，副本贴在上面还是下面都一样
+for (const where of ['below', 'above'] as const) test(`av_tidy_number_stays_with_the_item_copied_${where}`, async ($, on) => {
   const d = mine(row('T2', { topic: '修白屏', who: '@我', state: '待处理' }))
   const { clock, log } = world(on, [d])
   await open($, clock)
   await clock.advance(40_000)
   const { length } = log.notices
-  d.rows.push(row('T2', { topic: '修白屏', who: '@我', state: '待处理' }))
+  const [was] = d.rows
+  d.rows[where === 'below' ? 'push' : 'unshift'](row('T2', { topic: '修白屏', who: '@我', state: '待处理' }))
   d.rev += 1
   await clock.advance(12_000)
-  d.rows[0]!.topic = '新的事'
+  was!.topic = '新的事'
   d.rev += 1
   // 新的那件当场就提醒，不等换编号。
   await clock.advance(16_000)
   expect(log.notices.length - length).toBe(1)
   await clock.advance(64_000)
-  expect(table(d)).toEqual(['T3|新的事', 'T2|修白屏'])
+  expect(table(d).sort()).toEqual(['T2|修白屏', 'T3|新的事'])
   // 换完编号不再弹；两件各记各的。
   expect(log.notices.length - length).toBe(1)
   const { items } = (await call($, 'list')) as unknown as { items: { key: string; text: string }[] }
   const uidOf = (key: string) => key.split('/')[1]
   const [white, fresh] = ['修白屏', '新的事'].map(x => items.filter(i => i.text.includes(x)))
   expect([white!.length, fresh!.length, uidOf(white![0]!.key) === uidOf(fresh![0]!.key)]).toEqual([1, 1, false])
+})
+// U3.7 复制一行，再把原来那行改派给别人：我手上那件没变，什么都不用说
+test('av_tidy_copy_then_reassign_is_quiet_for_me', async ($, on) => {
+  const d = mine(row('T1', { who: '@我', state: '待处理' }))
+  const { clock, log } = world(on, [d])
+  await open($, clock)
+  await clock.advance(40_000)
+  const { length } = log.notices
+  d.rows.push(row('T1', { who: '@我', state: '待处理' }))
+  d.rev += 1
+  await clock.advance(12_000)
+  d.rows[0]!.who = '@小王'
+  d.rev += 1
+  await clock.advance(80_000)
+  expect(d.rows.map(r => `${r.no}|${r.who}`)).toEqual(['T2|@小王', 'T1|@我'])
+  expect([log.notices.length - length, (await lines($)).filter(l => l.startsWith('撤回')), (await lines($)).filter(l => l.startsWith('要办')).length]).toEqual([0, [], 1])
 })
 // U3.6 两张各编各的老表：不算撞号，不报错也不改
 test('av_tidy_two_tables_with_their_own_numbers', async ($, on) => {

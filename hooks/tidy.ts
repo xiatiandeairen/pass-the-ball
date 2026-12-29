@@ -44,8 +44,8 @@ export type Tidy = {
   numbers: { row: Row; no: string }[]
   /** 每张表去掉哪几行空的，要不要在表尾补一行。 */
   spares: { table: string; extra: Row[]; needsOne: boolean }[]
-  /** 不敢替人定的：撞了号又分不清是谁的，或要改的编号上挂着评论。 */
-  stuck: { row: Row; why: 'same' | 'comment' }[]
+  /** 不敢替人定的：撞了号又分不清是谁的，要改的编号上挂着评论，或和别的行是同一件、不知道是不是模板。 */
+  stuck: { row: Row; why: 'same' | 'comment' | 'twin' }[]
 }
 
 /** 该怎么整理。top 是用过的最大编号，held 是每个编号原来是哪件事：撞了号，后来的换。 */
@@ -60,7 +60,11 @@ export const tidyOf = (rows: Row[], top: number, held: Record<string, string>): 
   const later: Row[] = []
   for (const [i, r] of real.entries()) {
     if (numberOf(r.no) || !isMisnumbered(r.no) || !isWanted(r)) continue
-    if (real.some((x, n) => x !== r && x.table === r.table && !isOver(x) && keyOf(x) === keyOf(r) && (numberOf(x.no) > 0 || n < i))) continue
+    const twins = real.filter(x => x !== r && x.table === r.table && !isOver(x) && keyOf(x) === keyOf(r))
+    if (twins.length > 0) {
+      if (twins.some(x => numberOf(x.no) > 0 || real.indexOf(x) < i)) stuck.push({ row: r, why: 'twin' })
+      continue
+    }
     const n = digitsOf(r.no)
     if (!canChange(r)) stuck.push({ row: r, why: 'comment' })
     else if (n > top && !taken.has(n)) {
