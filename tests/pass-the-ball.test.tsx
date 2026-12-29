@@ -23,7 +23,7 @@ test('av_new_item_reminds_once_and_marks_received', async ($, on) => {
   const d = doc('提测', false, [row('T1', '@我', '未送达'), row('T2', '@小王', '未送达')])
   const { clock, log } = world(on, [d])
   await $.session.start(START)
-  expect(log.tools).toEqual(['my_turn', 'my_turn_settings', 'my_turn_add', 'my_turn_pact', 'my_turn_create'])
+  expect(log.tools).toEqual(['my_turn', 'my_turn_settings', 'my_turn_ignore', 'my_turn_add', 'my_turn_pact', 'my_turn_create'])
   await clock.advance(6_000)
   expect(await lines($)).toEqual(['● 老陈派给你  《提测》T1 事项T1'])
   expect(await lines($, 'desktop')).toEqual(['● 老陈派给你  《提测》T1 事项T1'])
@@ -227,7 +227,7 @@ test('av_new_item_when_surface_attaches_late', async ($, on) => {
   expect(log.tools).toEqual([])
   net.surfaces = ['desktop']
   await clock.advance(12_000)
-  expect(log.tools).toEqual(['my_turn', 'my_turn_settings', 'my_turn_add', 'my_turn_pact', 'my_turn_create'])
+  expect(log.tools).toEqual(['my_turn', 'my_turn_settings', 'my_turn_ignore', 'my_turn_add', 'my_turn_pact', 'my_turn_create'])
   expect(await lines($, 'desktop')).toEqual(['● 老陈派给你  《提测》T1 事项T1'])
   expect(log.notices.length).toBe(1)
 })
@@ -254,7 +254,7 @@ test('av_new_item_waits_while_no_surface_is_attached', async ($, on) => {
   await clock.advance(12_000)
   expect(d.rows[1]?.state).toBe('待处理')
   expect(log.notices.length).toBe(2)
-  expect(log.tools).toEqual(['my_turn', 'my_turn_settings', 'my_turn_add', 'my_turn_pact', 'my_turn_create'])
+  expect(log.tools).toEqual(['my_turn', 'my_turn_settings', 'my_turn_ignore', 'my_turn_add', 'my_turn_pact', 'my_turn_create'])
 })
 
 test('av_new_item_when_docs_connector_has_another_name', async ($, on) => {

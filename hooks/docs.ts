@@ -139,12 +139,17 @@ async function scan($: EngineInterface, d: Doc, now: number): Promise<Doc> {
 
 export const troubled = (old: Trouble | undefined, err: unknown, now: number): Trouble => ({ count: (old?.count ?? 0) + 1, reason: String(err), at: now })
 
-export async function refresh($: EngineInterface, { list, isWhole }: Awaited<ReturnType<typeof listDocs>>, old: Record<string, Doc>, now: number) {
+export async function refresh($: EngineInterface, { list, isWhole }: Awaited<ReturnType<typeof listDocs>>, old: Record<string, Doc>, now: number, ignored: string[] = []) {
   // 列表偶尔会少几份，也只列最近的几百份：有事没完的文档不在列表里也接着看，一直读不了才放下。
-  const kept = Object.entries(old).filter(([, d]) => !isWhole || ((isActive(d) || d.gone.length > 0) && (d.readTrouble?.count ?? 0) < GIVE_UP))
+  const kept = Object.entries(old).filter(([slug, d]) => !isWhole || ((isActive(d) || d.gone.length > 0 || ignored.includes(slug)) && (d.readTrouble?.count ?? 0) < GIVE_UP))
   const docs: Record<string, Doc> = Object.fromEntries(kept)
   for (const a of list) docs[a.slug] = { ...(old[a.slug] ?? newDoc(a.slug)), ...a }
-  const everything = Object.values(docs)
+  // 我说过不用看的留着上次的样子，恢复时从那里接着看。不去读它，就靠列表认出删掉了没有。
+  if (isWhole) for (const slug of ignored) {
+    const d = docs[slug]
+    if (d) docs[slug] = { ...d, readTrouble: list.some(a => a.slug === slug) ? undefined : troubled(d.readTrouble, 'not listed', now) }
+  }
+  const everything = Object.values(docs).filter(d => !ignored.includes(d.slug))
   const active = everything.filter(isActive)
   const rest = everything.filter(d => !isActive(d)).sort((a, b) => a.scannedAt - b.scannedAt)
   const turn = Math.ceil(rest.length / ROUNDS)

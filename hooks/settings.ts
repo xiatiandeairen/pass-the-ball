@@ -17,6 +17,8 @@ export type Settings = {
   docs: Record<string, Setting>
   /** 在这之前别打扰，对所有文档生效。 */
   quietUntil?: number
+  /** 我说过不用看的文档：不读、不提醒、不替我收下。 */
+  ignored?: string[]
   /** 点过“现在看”的时间：在这之前攒下的都放出来。 */
   peekedAt?: number
 }
@@ -30,6 +32,9 @@ export const NO_SETTINGS: Settings = { docs: {} }
 // 忙完再说最多等这么久。假设值，试用后再调。
 const IDLE_MS = 10 * 60_000
 const DAY_MS = 24 * 60 * 60_000
+
+export const isIgnored = (s: Settings, slug: string) => s.ignored?.includes(slug) === true
+export const ignoreDoc = (s: Settings, slug: string, isOn: boolean): Settings => ({ ...s, ignored: [...(s.ignored ?? []).filter(x => x !== slug), ...(isOn ? [slug] : [])] })
 
 export const settingOf = (s: Settings, slug: string): Setting => s.docs[slug] ?? PRESETS['平常']!
 
@@ -89,5 +94,6 @@ export const changeSettings = (old: Settings, input: Record<string, unknown>, no
     ...(plan === undefined ? {} : { plan: plan as Handling }),
     ...(urgent === undefined ? {} : { urgent: String(urgent).trim() || undefined }),
   }
-  return next
+  // 说了这份怎么提醒，就是要看它。
+  return isIgnored(next, doc) ? ignoreDoc(next, doc, false) : next
 }

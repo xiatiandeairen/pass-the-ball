@@ -6,7 +6,7 @@ import { createDoc, EDITS, HOLDS, specOf, specText, termLines } from './create'
 import { accountOf, addTask, changeState, clockText, commentOnOwner, confirmPact, dateText, isNotConnected, listDocs, lookAtMyPact, openDoc, ownerPact, refresh, replyTo, reviseMyPact, termsOf, textOfDoc, troubled, whyNoTask, writeMyPact } from './docs'
 import { DRAFTING_MS, isDrafter, startDraft, takeDraft } from './draft'
 import { isHeld, needsRush, judge, wasAnswered, wasReturned, type About, type Batch, type Look, type Verdict } from './look'
-import { changeSettings, NO_SETTINGS, PRESETS, settingOf, settingText, waitOf, type Settings } from './settings'
+import { changeSettings, ignoreDoc, isIgnored, NO_SETTINGS, PRESETS, settingOf, type Settings, settingText, waitOf } from './settings'
 import { BY_AGENT, IN_PERSON, TERMS, type Page, type Row, type State, type Term } from './table'
 import { askerOf, findRow, freshOf, isActive, isConfirmed, isMineRow, isMyPact, isOnlyLack, isReplyFree, itemsOf, myPact, newDoc, pactKey, SHAPE, TALK_END, talkText, waitNote, wordsIn, type Doc, type Fresh } from './turn'
 import { cut, faultIn, lineOf, MAX_TEXT, quoted } from './words'
@@ -42,6 +42,7 @@ const ADD_TOOL = /^mcp__pass-the-ball__my_turn_add$/
 const PACT_TOOL = /^mcp__pass-the-ball__my_turn_pact$/
 const CREATE_TOOL = /^mcp__pass-the-ball__my_turn_create$/
 const SETTINGS_TOOL = /^mcp__pass-the-ball__my_turn_settings$/
+const IGNORE_TOOL = /^mcp__pass-the-ball__my_turn_ignore$/
 
 /** 每种提醒的排位、图标、要不要弹通知。 */
 const KINDS: Record<Item['kind'], { order: number; icon: string; isNews: boolean }> = {
@@ -118,6 +119,7 @@ async function loadBox($: EngineInterface) {
 
 const loadLooks = async ($: EngineInterface) => ((await $.store.get(looksKey())) as Look[] | undefined) ?? []
 const loadSettings = async ($: EngineInterface) => ((await $.store.get(settingsKey())) as Settings | undefined) ?? NO_SETTINGS
+const loadDismissed = async ($: EngineInterface) => ((await $.store.get(dismissedKey())) as string[] | undefined) ?? []
 
 /** 改一个多处会写的值：被别的会话抢先就读新的再改。change 返回空就是不用改了。 */
 async function amend<T>($: EngineInterface, key: string, change: (old: T | undefined) => T | undefined): Promise<boolean> {
@@ -155,11 +157,14 @@ async function beat($: EngineInterface) {
 const freshIn = (box: Box, looks: Look[], settings: Settings): Fresh[] =>
   Object.values(box.docs).flatMap(freshOf).map(f => (wasReturned(looks, f.uid) ? { ...f, needs: '' } : f)).filter(f => {
     const mine = settingOf(settings, f.slug)
-    return !wasAnswered(looks, f) && (f.needs !== '' || mine.fact !== 'me' || mine.plan !== 'me' || Boolean(mine.urgent))
+    return !isIgnored(settings, f.slug) && !wasAnswered(looks, f) && (f.needs !== '' || mine.fact !== 'me' || mine.plan !== 'me' || Boolean(mine.urgent))
   })
 
 /** 还没看完、先不告诉我的新事。 */
 const heldIn = (box: Box, looks: Look[], settings: Settings, now: number) => new Set(isBlind ? [] : freshIn(box, looks, settings).filter(f => isHeld(looks, f.key, now)).map(f => f.key))
+
+/** 记下去掉了哪一条，连同当时写的话。 */
+const dismissalOf = (i: Item) => (i.said === undefined ? i.key : `${i.key}\n${i.said}`)
 
 const lookKeyOf = (i: Item) => i.key.replace(/\/[^/]*$/, '')
 
@@ -200,32 +205,33 @@ const isReread = (d: Doc | undefined, since: number) => d !== undefined && d.sca
 
 type Waiting = { item: Item; until: number; isIdle: boolean }
 
-/** 现在该显示的，和还没到时间、先攒着的。弹过通知的不再收回去。 */
-async function view($: EngineInterface, box: Box): Promise<{ shown: Item[]; waiting: Waiting[] }> {
+/** 现在该显示的，和还没到时间、先攒着的。弹过通知的不再收回去。dismissed 是我说过不用再提醒的。 */
+async function view($: EngineInterface, box: Box): Promise<{ shown: Item[]; waiting: Waiting[]; dismissed: Item[] }> {
   const now = await $.clock.now()
   const [looks, settings, isAny] = [await loadLooks($), await loadSettings($), await isAnyBusy($, now)]
-  const dismissed = ((await $.store.get(dismissedKey())) as string[] | undefined) ?? []
+  const keys = await loadDismissed($)
   const held = heldIn(box, looks, settings, now)
   const find = (i: Item) => looks.find(l => l.key === lookKeyOf(i))
   // 我说过要马上叫的排最前，不然会被挤到“还有几件”里看不见。
   const isUrgent = (i: Item) => KINDS[i.kind].isNews && (find(i)?.isUrgent ?? (isBlind && Boolean(settingOf(settings, i.slug).urgent))) === true
   const isTold = (after: string) => box.notified.some(k => k.startsWith(after)) || looks.some(l => l.isListed && `${l.uid}/` === after)
-  const all = [...Object.values(box.docs).flatMap(itemsOf).map(i => dress(i, find(i), settings, now)), ...extrasOf(box, looks, settings)]
-    .filter(i => !dismissed.includes(i.key) && !(i.kind === 'ask' && held.has(lookKeyOf(i))) && (!i.after || isTold(i.after)) && (!i.from || now >= i.from) && !(pressed.has(i.key) && !isReread(box.docs[i.slug], pressed.get(i.key)!)))
+  const live = [...Object.values(box.docs).flatMap(itemsOf).map(i => dress(i, find(i), settings, now)), ...extrasOf(box, looks, settings)]
+    .filter(i => !isIgnored(settings, i.slug) && !(i.kind === 'ask' && held.has(lookKeyOf(i))) && (!i.after || isTold(i.after)) && (!i.from || now >= i.from) && !(pressed.has(i.key) && !isReread(box.docs[i.slug], pressed.get(i.key)!)))
     .sort((a, b) => Number(isUrgent(b)) - Number(isUrgent(a)) || KINDS[a.kind].order - KINDS[b.kind].order || b.at - a.at)
+  const all = live.filter(i => !keys.includes(dismissalOf(i)))
   const waiting = all.flatMap(item => {
     const wait = KINDS[item.kind].isNews && !box.notified.includes(item.key) ? waitOf(settings, item.slug, item.at, isUrgent(item), isAny, now) : undefined
     return wait ? [{ item, ...wait }] : []
   })
-  return { shown: all.filter(i => !waiting.some(w => w.item === i)).map(i => (isUrgent(i) ? { ...i, isUrgent: true } : i)), waiting }
+  return { shown: all.filter(i => !waiting.some(w => w.item === i)).map(i => (isUrgent(i) ? { ...i, isUrgent: true } : i)), waiting, dismissed: live.filter(i => keys.includes(dismissalOf(i))) }
 }
 
 const waitText = (w: Waiting, now: number) => (w.isIdle ? '忙完' : dateText(w.until).slice(0, 5) === dateText(now).slice(0, 5) ? `${clockText(w.until)} ` : `${dateText(w.until)} `)
 
 /** 整个连不上最要紧；其次是某一份读不了，或能看不能改。 */
-const complaint = (box: Box): string | undefined => {
+const complaint = (box: Box, settings: Settings): string | undefined => {
   if (box.fails >= MAX_FAILS) return `连不上，上次成功 ${box.okAt ? clockText(box.okAt) : '无'}（${box.error ?? ''}）`
-  const active = Object.values(box.docs).filter(isActive)
+  const active = Object.values(box.docs).filter(d => isActive(d) && !isIgnored(settings, d.slug))
   const unread = active.find(d => (d.readTrouble?.count ?? 0) >= MAX_FAILS)
   if (unread) return `读不到《${unread.title}》，显示的可能是旧的（${reasonOf(unread.readTrouble?.reason)}）`
   const locked = active.find(d => (d.writeTrouble?.count ?? 0) >= MAX_FAILS)
@@ -247,7 +253,7 @@ async function show($: EngineInterface, box: Box) {
   await update($, items, old => (JSON.stringify(old) === JSON.stringify(next) ? old : next))
   // 都办完了就收起来，下次来几件还是一行。
   if (next.length === 0) await update($, isOpen, () => false)
-  say($, complaint(box))
+  say($, complaint(box, await loadSettings($)))
 }
 
 /** 请求可能一直没回音，每件联网的事都要有个头。 */
@@ -274,6 +280,8 @@ async function markReceived($: EngineInterface, box: Box, now: number) {
       if (!isNew(r) || !seen || held.has(key)) continue
       const wait = waiting.find(w => w.item.key === `${key}/ask`)
       const reply = wait && !wait.isIdle && !askerOf(d, r).isSelf && r.reply.isBlank ? waitNote(waitText(wait, now)) : undefined
+      // 不看的文档不能让对方以为我收到了；可能刚刚才说的，写之前再看一次。
+      if (isIgnored(await loadSettings($), d.slug)) break
       hasTried = true
       try {
         await inTime($, changeState($, d, { row: r.id, no: r.no }, x => isNew(x) && (reply === undefined || x.reply.isBlank), '待处理', now, reply))
@@ -301,7 +309,7 @@ async function fetchRound($: EngineInterface, box: Box, version: number, now: nu
       if (anchor && found.isWhole && !found.list.some(a => a.slug === anchor && a.isOwner)) return undefined
       // 刚建了第一份自己的文档（可能在别的会话里）：现在认得出账号了。
       if (me === GUEST && !anchor && found.list.some(a => a.isOwner)) return undefined
-      return refresh($, found, box.docs, now)
+      return refresh($, found, box.docs, now, (await loadSettings($)).ignored)
     })())
     if (!docs) {
       me = ''
@@ -407,7 +415,8 @@ async function lookAtFresh($: EngineInterface, box: Box, now: number): Promise<b
       const canAnswer = v.quote && v.about && v.about !== 'mine' && f.isReplyBlank && settingOf(settings, f.slug)[v.about] === 'auto'
       const act = v.missing.length > 0 ? { to: '待补充' as const, reply: replyOf(v.missing), patch: { result: 'returned' as const, missing: v.missing } }
         : canAnswer ? { to: '待确认' as const, reply: `${BY_AGENT}${v.quote}`, patch: { fate: 'auto' as const } } : undefined
-      if (!act) continue
+      // 判断要好几秒，这期间可能说了不看这份。
+      if (!act || isIgnored(await loadSettings($), f.slug)) continue
       const isStill = (r: Row) => isMineRow(r) && r.state.text === '未送达' && r.topic.text === f.topic && r.reply.isBlank
       // 先记再写：写成了却没收到回音，或拖到超时之后才写成，也要让我看到替我答过。确定没写才划掉。
       const isAnswer = act.to === '待确认'
@@ -542,12 +551,14 @@ const LINK = /https:\/\/claude\.ai\/(?:code\/)?artifact\/(?:[\w%.-]*?-)??([\da-f
 const BY_PERSON = ['composer', 'bridge', 'sdk', 'unclassified']
 const slugsIn = (text: string) => [...new Set([...text.matchAll(LINK)].flatMap(m => m[1] ?? []))]
 
+const idIn = (asked: unknown) => (typeof asked === 'string' ? (slugsIn(asked)[0] ?? asked.trim()) : '')
+const knownDoc = async ($: EngineInterface, asked: unknown) => Object.values((await loadBox($)).box.docs).find(x => x.slug === idIn(asked) || (x.uuid !== undefined && x.uuid === idIn(asked)))
+
 /** 工具里说的那份文档：先从扫过的里找，刚分享过来还没扫到的就直接打开。 */
 async function docFor($: EngineInterface, asked: unknown): Promise<Doc | undefined> {
-  const id = typeof asked === 'string' ? (slugsIn(asked)[0] ?? asked.trim()) : ''
+  const id = idIn(asked)
   if (!id) return undefined
-  const known = Object.values((await loadBox($)).box.docs).find(x => x.slug === id || x.uuid === id)
-  return known ?? inTime($, openDoc($, id, me === GUEST ? '' : me, await $.clock.now())).then(x => x.doc, err => {
+  return (await knownDoc($, asked)) ?? inTime($, openDoc($, id, me === GUEST ? '' : me, await $.clock.now())).then(x => x.doc, err => {
     // 断网不等于没有这份文档，由调用的地方说清楚。
     if (reasonOf(err) === NO_NETWORK || isNotConnected(err)) throw err
     return undefined
@@ -685,7 +696,7 @@ async function introduce($: EngineInterface, slug: string, until: number): Promi
   const hasAgreed = (d: Doc) => d.pacts.some(p => isMyPact(p) && isConfirmed(p))
   const docs = me ? Object.values((await loadBox($)).box.docs) : []
   const known = docs.find(d => d.slug === slug || d.uuid === slug)
-  if (known && (known.isOwner || hasAgreed(known) || (known.scannedAt > 0 && !known.readTrouble && known.pacts.length === 0))) return undefined
+  if (known && (isIgnored(await loadSettings($), known.slug) || known.isOwner || hasAgreed(known) || (known.scannedAt > 0 && !known.readTrouble && known.pacts.length === 0))) return undefined
   const open = async (): ReturnType<typeof openDoc> => {
     const now = await $.clock.now()
     try {
@@ -714,7 +725,7 @@ async function introduce($: EngineInterface, slug: string, until: number): Promi
 }
 
 async function dismiss($: EngineInterface, item: Item) {
-  await amend<string[]>($, dismissedKey(), (old = []) => [...old, item.key].slice(-KEEP))
+  await amend<string[]>($, dismissedKey(), (old = []) => [...old, dismissalOf(item)].slice(-KEEP))
   await show($, (await loadBox($)).box)
 }
 
@@ -835,6 +846,30 @@ async function configure($: EngineInterface, input: Record<string, unknown>): Pr
   return wrong
 }
 
+/** 只在我这里去掉提醒，或撤回：几条，或整份文档。对不上的一条都不动，返回哪里不对。 */
+async function ignore($: EngineInterface, input: Record<string, unknown>): Promise<string | undefined> {
+  const { doc, items: asked, undo } = input
+  if ((doc === undefined) === (asked === undefined)) return 'doc 和 items 写一样：整份文档不看写 doc，只去掉几条写 items'
+  if (doc !== undefined) {
+    const slug = (await knownDoc($, doc))?.slug
+    if (!slug) return NO_DOC
+    if (undo && !isIgnored(await loadSettings($), slug)) return '这份文档本来就在看'
+    if (!(await amend<Settings>($, settingsKey(), (old = NO_SETTINGS) => ignoreDoc(old, slug, !undo)))) return '没存进去，再试一次'
+    checkLater($)
+    return undefined
+  }
+  if (!Array.isArray(asked) || asked.length === 0) return 'items 要写成 key 的列表，key 用 my_turn 返回的'
+  const { box } = await loadBox($)
+  const { shown, waiting, dismissed } = await view($, box)
+  const known = undo ? dismissed : [...shown, ...waiting.map(w => w.item), ...dismissed]
+  const strange = asked.filter(key => !known.some(i => i.key === key))
+  if (strange.length > 0) return `${undo ? '这几条没有去掉过' : '现在的提醒里没有这几条'}，重新用 my_turn 拿一次 key：${strange.join('、')}`
+  const picked = known.filter(i => asked.includes(i.key)).map(dismissalOf)
+  const isSaved = await amend<string[]>($, dismissedKey(), (old = []) => [...old.filter(x => !picked.includes(x)), ...(undo ? [] : picked)].slice(-KEEP))
+  if (!isSaved) return '没存进去，再试一次'
+  await show($, box)
+}
+
 async function peek($: EngineInterface) {
   const peekedAt = await $.clock.now()
   await amend<Settings>($, settingsKey(), (old = NO_SETTINGS) => ({ ...old, peekedAt }))
@@ -853,7 +888,7 @@ async function report($: EngineInterface) {
   const now = await $.clock.now()
   if (!me) return { error: '还没连上文档，稍后再试' }
   const { box } = await loadBox($)
-  const { shown, waiting } = await view($, box)
+  const { shown, waiting, dismissed } = await view($, box)
   const settings = await loadSettings($)
   const list = [...shown, ...waiting.map(w => w.item)]
   // 还攒着的，这样也算告诉过我了：之后被撤回要说一声。
@@ -868,15 +903,15 @@ async function report($: EngineInterface) {
   const [mine, others] = [true, false].map(is => agreed.filter(p => p.isMine === is).map(({ isMine: _, ...p }) => p)) as [unknown[], unknown[]]
   return {
     now: dateText(now),
-    warning: complaint(box) ?? (box.fails > 0 ? `刚才没连上文档，下面是 ${box.okAt ? clockText(box.okAt) : '更早'} 的情况` : undefined),
+    warning: complaint(box, settings) ?? (box.fails > 0 ? `刚才没连上文档，下面是 ${box.okAt ? clockText(box.okAt) : '更早'} 的情况` : undefined),
     /** 同事在别的文档里确认过的约定，起草新约定时照抄。 */
     pastPacts: others.slice(0, 30),
     /** 我自己在各份文档里确认过的约定，建文档、加入别的文档时拿来当选项。 */
     myPastPacts: mine.slice(0, 10),
     /** 我看得到的协作文档，要加任务或加约定时从这里找。 */
-    docs: Object.values(box.docs).filter(d => d.rows.length + d.pacts.length > 0 || Object.keys(d.seen).length > 0).sort((a, b) => Number(b.isOwner) - Number(a.isOwner) || b.rows.length - a.rows.length).slice(0, 50).map(d => ({ title: d.title, doc: d.slug, node: d.node, link: d.url, owner: d.isOwner ? '我' : d.owner?.name, myPact: myPact(d)?.confirm.text ?? '没有我那一行' })),
+    docs: Object.values(box.docs).filter(d => d.rows.length + d.pacts.length > 0 || Object.keys(d.seen).length > 0).sort((a, b) => Number(b.isOwner) - Number(a.isOwner) || b.rows.length - a.rows.length).slice(0, 50).map(d => ({ title: d.title, doc: d.slug, node: d.node, link: d.url, owner: d.isOwner ? '我' : d.owner?.name, myPact: myPact(d)?.confirm.text ?? '没有我那一行', isIgnored: isIgnored(settings, d.slug) || undefined })),
     /** 我自己的、插件还没来得及看的文档：不为空时，还不能说我没有自己的协作文档。 */
-    unreadOwnDocs: Object.values(box.docs).filter(d => d.isOwner && d.scannedAt === 0).slice(0, 20).map(d => d.title),
+    unreadOwnDocs: Object.values(box.docs).filter(d => d.isOwner && d.scannedAt === 0 && !isIgnored(settings, d.slug)).slice(0, 20).map(d => d.title),
     returned: (await loadLooks($)).filter(l => l.result === 'returned').slice(-10).map(l => ({ item: l.label, missing: l.missing, at: dateText(l.at) })),
     /** 我自己的设置，只存在本机。没单独设过的文档按“平常”。 */
     settings: {
@@ -884,12 +919,18 @@ async function report($: EngineInterface) {
       default: settingText(PRESETS['平常']!),
       docs: Object.entries(settings.docs).map(([slug, s]) => ({ doc: slug, title: box.docs[slug]?.title, is: settingText(s) })),
     },
+    /** 我说过不用提醒的：整份不看的文档，和现在还会提醒、但去掉了的几条。 */
+    ignored: {
+      docs: (settings.ignored ?? []).flatMap(slug => (box.docs[slug] ? [{ doc: slug, title: box.docs[slug].title }] : [])),
+      items: dismissed.map(i => ({ key: i.key, text: i.text })),
+    },
     items: list.map(i => {
       const wait = waiting.find(w => w.item === i)
       const d = box.docs[i.slug]
       const p = i.kind === 'pact' && d ? myPact(d) : i.kind === 'agreed' || i.kind === 'talk' ? d?.pacts.find(x => x.id === i.row) : undefined
       const r = d && i.row ? findRow(d.rows, i.row, '') : undefined
       return {
+        key: i.key,
         text: i.text,
         kind: i.kind,
         waitingUntil: wait && waitText(wait, now).trim(),
@@ -921,7 +962,7 @@ async function isWatched($: EngineInterface) {
 async function registerTools($: EngineInterface): Promise<boolean> {
   const list = $.tool.register({
     name: 'my_turn',
-    description: '列出所有 claude.ai 协作文档里现在轮到用户的事（派给我的、等我确认的、对方缺信息的、等我确认的约定、别人新定的约定、同事想商量的、给我的评论、撤回的、认不出的行，还没到提醒时间的也在内），带上改文档要用的 id 和当前时间，以及我看得到的协作文档、替我退回了哪些、同事和我以前确认过的约定、我的提醒设置。用户问“有什么要我办的”“退回了哪些”，要回复、确认、退回、补充某件事，要给谁加任务、起草约定，或要改提醒设置时先调用它。',
+    description: '列出所有 claude.ai 协作文档里现在轮到用户的事（派给我的、等我确认的、对方缺信息的、等我确认的约定、别人新定的约定、同事想商量的、给我的评论、撤回的、认不出的行，还没到提醒时间的也在内），带上改文档要用的 id 和当前时间，以及我看得到的协作文档、替我退回了哪些、同事和我以前确认过的约定、我的提醒设置、去掉过哪些提醒。用户问“有什么要我办的”“退回了哪些”“忽略了哪些”，要回复、确认、退回、补充某件事，要给谁加任务、起草约定，或要改提醒设置、去掉提醒时先调用它。',
     isReadOnly: true,
   })
   const settings = $.tool.register({
@@ -937,6 +978,18 @@ async function registerTools($: EngineInterface): Promise<boolean> {
         plan: { type: 'string', enum: ['auto', 'draft', 'me'], description: '别人问方案，取值同上。' },
         urgent: { type: 'string', description: '什么情况不管时间马上叫我，照抄用户的话；空字符串是取消。' },
         quietUntil: { type: 'string', description: '在这之前别打扰，对所有文档生效：HH:MM 或 MM-DD HH:MM；空字符串是取消。' },
+      },
+    },
+  })
+  const ignoring = $.tool.register({
+    name: 'my_turn_ignore',
+    description: '去掉用户不想再看到的提醒，或撤回。只存在本机，文档不动，别人看不到。只去掉几条写 items：那件事有新动静时照样提醒。整份文档不用看了写 doc：不再读它、不再提醒，别人新派的事停在“未送达”，直到撤回或给这份文档改提醒设置。先用 my_turn 拿到 key 和 doc。返回和 my_turn 一样的清单。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        items: { type: 'array', items: { type: 'string' }, description: 'my_turn 返回的 key；撤回时用 ignored.items 里的。' },
+        doc: { type: 'string', description: 'my_turn 返回的 doc，或文档链接。' },
+        undo: { type: 'boolean', description: '撤回：恢复提醒。' },
       },
     },
   })
@@ -993,7 +1046,7 @@ async function registerTools($: EngineInterface): Promise<boolean> {
       required: ['title', 'duty', 'when', 'needs', 'holds', 'edits', 'remind'],
     },
   })
-  return Promise.all([list, settings, add, pact, create]).then(() => true, () => false)
+  return Promise.all([list, settings, ignoring, add, pact, create]).then(() => true, () => false)
 }
 
 async function tick($: EngineInterface) {
@@ -1018,6 +1071,12 @@ export const register: Register = on => {
     if (!me) return { result: JSON.stringify({ error: '还没连上文档，稍后再试' }) }
     const wrong = await configure($, e as unknown as Record<string, unknown>)
     return { result: JSON.stringify(wrong ? { error: wrong } : { settings: ((await report($)) as { settings?: unknown }).settings }) }
+  })
+
+  on('tool.call', { tool: IGNORE_TOOL }, async ($, e) => {
+    if (!me) return { result: JSON.stringify({ error: '还没连上文档，稍后再试' }) }
+    const wrong = await ignore($, e as unknown as Record<string, unknown>)
+    return { result: JSON.stringify(wrong ? { error: wrong } : await report($)) }
   })
 
   on('tool.call', { tool: ADD_TOOL }, async ($, e) => ({ result: JSON.stringify(await offer($, () => planTask($, e as unknown as Record<string, unknown>))) }))

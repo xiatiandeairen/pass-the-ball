@@ -73,6 +73,7 @@ Talk to Claude:
 | "T2 is fixed, it's in tomorrow's build" | Your row gets the reply, and the person who asked is told |
 | "What's waiting for me?" | Everything that is your turn, across all your docs |
 | "Keep a close eye on this doc", "don't call me before 3 pm" | Changes your own reminder settings, which nobody else sees |
+| "Drop these reminders", "stop watching this doc" | Hides them for you only and leaves the doc alone; ask for them back at any time |
 
 Where an item can be:
 
@@ -120,7 +121,7 @@ sequenceDiagram
 - **Writes without asking**: 未送达 becomes 待处理 when an item reaches you. If your quiet time holds an item, or an item lacks what you ask for, it writes a reply starting with `agent：`. If you allowed direct answers, that reply is a quote from the doc.
 - **Uses your Claude usage**: before it reminds you, a model checks whether details are missing. That check branches off your current conversation, and its result is not added to it.
 - **Drafts on request**: "帮我起草" (draft it) starts a background agent that can only read and search the current project. The draft is sent only when you press send.
-- **Keeps on your computer**: settings, a cache of the docs and what you have dismissed, in Claude Code's plugin storage.
+- **Keeps on your computer**: settings, a cache of the docs and the reminders you have dropped, in Claude Code's plugin storage.
 
 ## Limits
 

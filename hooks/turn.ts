@@ -347,7 +347,7 @@ export const itemsOf = (d: Doc): Item[] => {
     const asker = askerOf(d, r)
     const title = `${place}${`${r.no} ${cut(r.topic.text)}`.trim()}`
     // 带上这次状态从什么时候开始：撤回后又派一次算新的事，改坏了又改回来不算。
-    const turn = (kind: Item['kind'], text: string, more?: Partial<Item>) => item(kind, `${seen.uid}/${seen.at}`, r.id, where, text, seen.at, more)
+    const turn = (kind: Item['kind'], text: string, more?: Partial<Item>) => item(kind, `${seen.uid}/${seen.at}`, r.id, where, text, seen.at, { said: kind === 'answer' || kind === 'lack' ? r.reply.text : r.topic.text, ...more })
     if (isMine && seen.isSentBack) turn('sentback', `${asker.name}说不行  ${seen.reason ? `${where}：${cut(seen.reason)}` : title}`, { full: seen.reason })
     else if (isMine && (state === '未送达' || state === '待处理')) turn('ask', `${asker.name}${r.reply.text === IN_PERSON ? '要你本人看' : '派给你'}${asker.isTyped ? '（没 @，对方收不到你的回复）' : asker.name === '有人' ? '（没写谁派的）' : ''}  ${title}`, { reply: r.reply.text, full: r.topic.text, isLocked: !isReplyFree(r, r.reply.text) })
     else if (isMine && state === '在办') turn('doing', `在办  ${title}`)

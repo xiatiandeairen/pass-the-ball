@@ -1,0 +1,68 @@
+{
+ "now": "12-29 12:17",
+ "docs": [
+  {
+   "title": "支付改版",
+   "doc": "docB",
+   "owner": "我"
+  },
+  {
+   "title": "【测试】两个账号互派",
+   "doc": "docC",
+   "owner": "小林"
+  },
+  {
+   "title": "【验收】和小林协作",
+   "doc": "docA",
+   "owner": "小林"
+  }
+ ],
+ "ignored": {
+  "docs": [],
+  "items": []
+ },
+ "items": [
+  {
+   "key": "docA/c1/3/comment",
+   "kind": "comment",
+   "text": "小林评论  《【验收】和小林协作》约定里小林那行：拿不到参数时至少给出错的时间",
+   "doc": "docA",
+   "isMyDoc": false
+  },
+  {
+   "key": "docB/p1/定范围///pact",
+   "kind": "pact",
+   "text": "请确认约定  《支付改版》你负责定范围",
+   "doc": "docB",
+   "isMyDoc": false
+  },
+  {
+   "key": "docC/c2/9/comment",
+   "kind": "comment",
+   "text": "小林评论  《【测试】两个账号互派》T1：不行：平板上断网打开还是白屏",
+   "doc": "docC",
+   "isMyDoc": false
+  },
+  {
+   "key": "docC/c3/7/comment",
+   "kind": "comment",
+   "text": "小林评论  《【测试】两个账号互派》T1：平板没试过",
+   "doc": "docC",
+   "isMyDoc": false
+  },
+  {
+   "key": "docC/s1/5/suggest",
+   "kind": "suggest",
+   "text": "小林建议改  《【测试】两个账号互派》登录方案：“60”→“90”",
+   "doc": "docC",
+   "isMyDoc": false
+  },
+  {
+   "key": "docC/r1/1/doing",
+   "kind": "doing",
+   "text": "在办  《【测试】两个账号互派》T1 登录页白屏",
+   "doc": "docC",
+   "isMyDoc": false
+  }
+ ]
+}
