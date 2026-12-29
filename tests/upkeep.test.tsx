@@ -48,13 +48,14 @@ test('av_number_commented_blank_is_kept', async ($, on) => {
   await call($, 'add_task', { doc: '协作', topic: '新的' })
   expect(table(d)).toEqual(['T1|', 'T2|新的'])
 })
-// U1.2 只在自己加的列里写了字，也算有内容：派事时不删它
-test('av_number_row_with_words_in_an_extra_column_is_kept', async ($, on) => {
-  const d = { ...theirs(spare('T1', { extra: '等排期' })), extraHead: '备注' }
-  const { clock } = world(on, [d])
+// U1.2 只在自己加的列里写了字，或空行上有人评论过：也算有内容，文档主人的插件不删它
+test('av_tidy_keeps_row_with_words_in_an_extra_column', async ($, on) => {
+  const d = { ...mine(row('T1'), spare('T2', { extra: '等排期' }), spare('T3'), spare()), extraHead: '备注' }
+  comment(d, 'T3', '小李', '这行给我留着')
+  const { clock, log } = world(on, [d])
   await open($, clock)
-  await call($, 'add_task', { doc: '协作', topic: '新的' })
-  expect(d.rows.some(r => r.extra === '等排期')).toBe(true)
+  await clock.advance(3 * 60_000)
+  expect([d.rows.map(r => `${r.no}|${r.extra ?? ''}`), log.tries]).toEqual([['T1|', 'T2|等排期', 'T3|', '|'], 0])
 })
 // U4 最大号的行被删了：号不再用
 test('av_number_of_a_deleted_row_is_not_used_again', async ($, on) => {

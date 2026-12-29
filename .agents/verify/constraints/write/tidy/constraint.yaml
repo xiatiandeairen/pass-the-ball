@@ -14,7 +14,7 @@ tests:
 - av_number_new_task_no_blank_at_all
 - av_number_owner_adding_a_task_tidies_blanks
 - av_number_commented_blank_is_kept
-- av_number_row_with_words_in_an_extra_column_is_kept
+- av_tidy_keeps_row_with_words_in_an_extra_column
 - av_number_of_a_deleted_row_is_not_used_again
 - av_tidy_number_of_a_deleted_open_item_typed_again
 - av_tidy_number_of_a_deleted_finished_item_typed_again
