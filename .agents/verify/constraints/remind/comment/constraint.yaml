@@ -1,0 +1,16 @@
+constraint: 别人在我办的或我派的那一行，或我负责的那一节正文上评论：提醒一次，带评论首句；正文上没写负责人的节，找文档主人；写了负责人的节，不再提醒文档主人。自己的评论不提醒，同一条不重复提醒
+why: 疑问走评论，漏了对方会一直等；重复提醒会让人关掉插件
+type: test
+tests:
+- av_comment_reminds_once_with_first_line
+- av_comment_given_as_reason_shows_once
+- av_comment_from_others_is_not_taken_as_reason
+- av_comment_on_finished_row_and_body_and_deleted
+- av_comment_earlier_question_survives_and_reason_needs_owner
+- av_comment_history_of_old_doc_stays_quiet
+- av_body_question_goes_to_the_section_owner
+- av_comment_on_final_section_reaches_its_owner
+- av_comment_on_final_section_leaves_the_doc_owner_alone
+- av_shared_comment_reaches_the_one_who_asked
+- av_shared_comment_between_others_is_quiet_for_doc_owner
+- av_shared_old_comments_on_finished_items_stay_quiet

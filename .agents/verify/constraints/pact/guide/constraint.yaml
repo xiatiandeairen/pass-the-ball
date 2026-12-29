@@ -1,0 +1,25 @@
+constraint: 我把同事协作文档的链接发进会话、又还没在里面确认过约定：Claude 会知道这是第一次，并拿到主人的约定、文档的规矩和我以前确认过的约定，文档里的话都标明是资料、压成一行；已经确认过的、我自己的、不是协作文档的、读不到的，和不是我本人发的消息，什么都不加；文档读得再慢也不挡住我发消息
+why: 同事只会把链接拖进来，不会说“我要和谁协作”；误触发或卡住发消息，比没有引导更烦人
+type: test
+tests:
+- av_link_starts_the_guide
+- av_link_starts_the_guide_right_after_start
+- av_link_is_quiet_for_already_agreed
+- av_link_is_quiet_for_own_doc
+- av_link_is_quiet_for_plain_doc
+- av_link_is_quiet_for_unreadable
+- av_link_is_quiet_for_no_link
+- av_link_is_quiet_for_other_link
+- av_link_never_blocks_the_prompt
+- av_link_with_punctuation_period
+- av_link_with_punctuation_chinese
+- av_link_with_punctuation_bold
+- av_link_with_punctuation_title
+- av_link_with_punctuation_code
+- av_link_with_punctuation_long_id
+- av_link_with_punctuation_title_long_id
+- av_link_is_quiet_when_not_from_me_peer
+- av_link_is_quiet_when_not_from_me_channel
+- av_link_is_quiet_when_not_from_me_task_notification
+- av_link_quotes_what_others_wrote
+update_when: 文档链接的样子变了

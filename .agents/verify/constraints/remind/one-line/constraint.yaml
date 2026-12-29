@@ -1,0 +1,10 @@
+constraint: 有几件事时提醒只占一行，写着件数和“展开”，有认不出的行也写在这一行；点开看明细，能收起，都办完了自动收起；只有一件时直接显示那件；我设过要马上叫的，不用点开就看得到；还攒着的也并进这一行
+why: 每个会话都会显示提醒，占好几行会打断手头的事
+type: test
+tests:
+- av_band_is_one_line_until_opened
+- av_band_single_item_is_shown_directly
+- av_band_urgent_is_shown_without_opening
+- av_band_folds_again_when_empty
+- av_band_shows_broken_rows_when_folded
+- av_band_counts_waiting_in_the_same_line

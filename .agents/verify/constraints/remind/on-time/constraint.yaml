@@ -1,0 +1,22 @@
+constraint: 没到本人设的时间：不弹通知（待确认的约定也一样），只留一行灰字写明攒了几件、几点叫；到点一起出来，只弹一次；命中“马上叫我”的不等，而且排最前，攒着时才加的也算；拿不准急不急时宁可马上叫；到点时没开着，下次打开就叫
+why: 少打扰是这个工具的卖点，漏事是它最不能出的错，两头都要守住
+type: test
+tests:
+- av_timing_holds_until_the_set_time
+- av_timing_urgent_breaks_through
+- av_timing_urgent_comment_breaks_through
+- av_timing_urgent_is_first_in_line
+- av_timing_failed_look_with_urgent_rule_tells_now
+- av_timing_waits_while_busy_this
+- av_timing_waits_while_busy_other
+- av_timing_waits_while_busy_never
+- av_timing_peek_releases_what_is_held
+- av_timing_quiet_until
+- av_timing_missed_slot_is_told_on_open
+- av_timing_urgent_word_far_into_a_long_comment
+- av_timing_urgent_rule_added_while_waiting
+- av_timing_urgent_unanswered_counts_as_urgent
+- av_timing_urgent_look_cut_short_is_done_again
+- av_timing_pact_waits_too
+- av_timing_urgent_still_told_when_looks_cannot_be_saved
+update_when: 时机的种类，或“忙完再说”的 10 分钟上限变了

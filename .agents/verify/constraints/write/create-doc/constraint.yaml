@@ -1,0 +1,31 @@
+constraint: 替用户建协作文档：弹出确认框显示全文，点“创建”才建；按 Esc 或点“改一下”什么都没建；建好的文档有事项表、用户那行已确认的约定和选定的规矩，三种规矩写的话各不相同；内容没写全、或没收到回音时说清楚有没有建出来，不让直接再建一份；要建的内容不全或看不懂时不弹框；用户已经有自己的协作文档时，清单里一定看得到，还没看完就说还没看完
+why: 文档一建出来就在用户账号里，建错建重要他自己去删；规矩没写进文档，别人的 Claude 就不知道怎么改正文
+type: test
+tests:
+- av_create_doc_only_after_i_press
+- av_create_doc_declined_escape_key
+- av_create_doc_declined_change
+- av_create_doc_writes_the_rule_suggest
+- av_create_doc_writes_the_rule_sections
+- av_create_doc_writes_the_rule_anyone
+- av_create_doc_refused_unknown_rule
+- av_create_doc_refused_unknown_holds
+- av_create_doc_refused_no_duty
+- av_create_doc_refused_no_when
+- av_create_doc_refused_no_needs
+- av_create_doc_refused_hidden_char
+- av_create_doc_refused_markup_title
+- av_create_doc_refused_unknown_remind
+- av_create_doc_half_done_is_said
+- av_create_doc_answer_lost_is_not_made_twice
+- av_create_doc_hanging_is_not_made_twice
+- av_create_doc_not_offered_when_i_have_one
+- av_create_doc_first_one_keeps_my_settings
+- av_create_doc_during_a_check_keeps_my_settings
+- av_create_doc_while_account_is_being_recognised_keeps_my_settings
+- av_create_doc_unrecognised_account_is_said
+- av_create_doc_without_account_makes_nothing
+- av_create_doc_not_confused_with_one_made_elsewhere
+- av_create_doc_not_confused_with_my_old_one
+- av_create_doc_late_answer_does_not_change_the_account_back
+update_when: 两张表的表头变了，或“别人怎么改正文”的选项变了

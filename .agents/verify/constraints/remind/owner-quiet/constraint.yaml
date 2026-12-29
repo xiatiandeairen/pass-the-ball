@@ -1,0 +1,6 @@
+constraint: 状态变成“待处理”“在办”：派这件事的人和文档主人都不被提醒
+why: 这个工具是为了少打扰人；进度想看时文档里就有
+type: test
+tests:
+- av_owner_quiet_while_item_is_in_progress
+- av_shared_answer_goes_to_the_one_who_asked

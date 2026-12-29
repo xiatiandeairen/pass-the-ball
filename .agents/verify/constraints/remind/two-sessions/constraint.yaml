@@ -1,0 +1,9 @@
+constraint: 同一个账号开着两个会话：两边都显示提醒，几件事时都只显示一行件数，明细在哪个会话点开就在哪个会话显示；通知只弹一次，也不会重复去查
+why: 同时开几个会话是常态；同一件事弹几次通知，人就会关掉它
+type: test
+tests:
+- av_two_sessions_opening_is_not_shared
+- av_two_sessions_share_result_and_notify_once
+- av_two_sessions_wait_for_slow_round_then_take_over
+- av_two_sessions_loser_neither_notifies_nor_writes
+- av_two_sessions_beaten_to_claim_does_not_fetch

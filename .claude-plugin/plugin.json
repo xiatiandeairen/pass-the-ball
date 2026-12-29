@@ -1,0 +1,1 @@
+{ "name": "pass-the-ball", "version": "0.1.0", "description": "claude.ai 文档里轮到你的事，自己出现在输入框上方", "types": "./types/index.d.ts" }

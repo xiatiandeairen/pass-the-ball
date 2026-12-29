@@ -1,0 +1,9 @@
+constraint: 别人在约定表某一行上评论：这一行的本人、文档主人和在这串里说过话的人都被提醒，文档里没有没办完的事也一样；别人的约定不提醒我
+why: 约定靠评论来回谈，漏掉一句就谈不下去；这种文档常常一件事都没有，最容易漏
+type: test
+tests:
+- av_pact_comment_reaches_doc_owner
+- av_pact_comment_reaches_the_person
+- av_pact_comment_on_others_is_quiet_for_me
+- av_pact_comment_reply_reaches_the_one_who_raised_it
+update_when: 约定表的表头或评论的读法变了

@@ -1,0 +1,12 @@
+constraint: 连不上文档，或某一份读不了、改不了：约 30 秒后状态栏说明；恢复后提示收起，期间的变化一件不漏
+why: “没有事”和“查不到”看起来一样时，提醒就不可信了
+type: test
+tests:
+- av_offline_says_so_and_misses_nothing
+- av_offline_at_start_is_tolerated_then_said
+- av_offline_hanging_request_is_told
+- av_offline_hanging_at_start_or_on_write_is_told
+- av_offline_single_doc_names_the_doc
+- av_offline_org_list_keeps_known_docs
+- av_offline_store_trouble_is_told
+update_when: 轮询间隔或列文档的来源变了

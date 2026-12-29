@@ -1,0 +1,18 @@
+constraint: 开着几个窗口：一件事只看一次、只代答一次；回复格里已经有话有图，或别人刚加了一个字，都不盖掉；事项改过了，照旧事项拟的草稿不能再发；替我答过的一直显示到我点“知道了”，写得慢、断网没回音、对方先点了“可以”也一样
+why: 几个窗口各答一句，或把人写的回复盖掉，文档就不可信了
+type: test
+tests:
+- av_answer_only_once_with_two_windows
+- av_answer_not_over_a_reply_just_written
+- av_answer_never_over_existing_reply
+- av_draft_not_sent_over_new_words
+- av_draft_not_sent_over_a_picture
+- av_draft_dropped_when_the_item_changes
+- av_answer_written_late_is_still_told
+- av_draft_not_sent_over_a_picture_beside_words
+- av_answer_written_but_reply_lost_is_still_told
+- av_answer_interrupted_while_writing_is_still_told
+- av_draft_not_sent_over_words_added_after_the_plugin
+- av_answer_accepted_before_i_looked_is_still_told
+- av_answer_accepted_before_i_looked_and_reply_lost
+- av_answer_being_written_elsewhere_is_not_announced

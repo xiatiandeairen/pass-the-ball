@@ -1,0 +1,10 @@
+constraint: 某行变成“待确认”（包括在网页里手动改的）：派这件事的人（没写谁派的算文档主人）看到带回复首句的提醒，文档主人不是派的人就不被提醒，点“可以”后变“已完成”、提醒消失；点之前回复变了就不标完成
+why: 派的人只该在有结果时被打扰，而且确认的必须是自己看到的那一版回复
+type: test
+tests:
+- av_answer_reminds_owner_and_ok_completes
+- av_answer_changed_before_ok_is_not_completed
+- av_answer_state_changed_before_ok_is_not_completed
+- av_answer_disappears_right_after_ok
+- av_shared_answer_goes_to_the_one_who_asked
+- av_shared_answer_is_quiet_for_doc_owner

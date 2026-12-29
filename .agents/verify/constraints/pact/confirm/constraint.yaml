@@ -1,0 +1,10 @@
+constraint: 文档的协作约定里我那一行是“未确认”：我被提醒一次，点“可以”才变成“已确认”；别人的行不提醒我；点之前内容被改过就不替我确认
+why: 约定要本人点头才作数；没看过就被确认，等于别人替我答应
+type: test
+tests:
+- av_pact_reminds_me_until_i_agree
+- av_pact_shows_when_to_find_me
+- av_pact_changed_before_click_is_not_agreed
+- av_pact_other_window_saw_a_newer_version
+- av_pact_row_handed_to_someone_else_is_not_agreed
+update_when: 约定表的表头或“已确认”这个词变了

@@ -1,0 +1,9 @@
+constraint: 文档里的事全部“已完成”或“已撤回”，没有在写的节，也没有和我有关的约定：不再提醒，也不再查这份文档的评论；和我有约定的文档一直查，只是查得慢（最长约 100 秒）；正文还有在写的节时，建议和评论照样提醒该处理的人
+why: 文档越积越多，做完的不该继续占请求、打扰人；但事办完了正文还在改的，漏掉建议和疑问，写的人会一直等
+type: test
+tests:
+- av_finished_doc_is_quiet_and_not_queried
+- av_finished_doc_stays_quiet_when_row_is_deleted
+- av_open_writing_keeps_the_doc_alive
+- av_finished_doc_with_only_others_agreements_is_not_queried
+- av_pact_doc_keeps_listening_after_everything_is_done

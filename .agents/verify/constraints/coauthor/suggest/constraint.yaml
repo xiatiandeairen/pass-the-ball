@@ -1,0 +1,16 @@
+constraint: 有人对正文提建议：只提醒该定的人（在写的节找这一节的负责人；已定稿的、没写负责人的找文档主人），写明谁、哪一节、改了什么；同一个人在一节提的几条合成一件；处理完提醒就消失
+why: 建议没人看等于没提；提醒错了人，大家会关掉它，别人写的内容又回到被悄悄改掉
+type: test
+tests:
+- av_suggest_goes_to_the_section_owner
+- av_suggest_in_progress_is_quiet_for_doc_owner
+- av_suggest_in_progress_is_quiet_for_other_people
+- av_suggest_in_progress_is_quiet_for_the_one_who_suggested
+- av_suggest_on_final_section_goes_to_doc_owner
+- av_suggest_on_unowned_section_goes_to_doc_owner
+- av_suggest_under_a_subheading_belongs_to_the_section
+- av_suggest_same_person_is_one_reminder
+- av_suggest_found_after_upgrade
+- av_suggest_in_a_very_long_doc_is_told_open
+- av_suggest_in_a_very_long_doc_is_told_items_done
+update_when: 负责人那一行的写法，或“在写 / 已定稿”变了

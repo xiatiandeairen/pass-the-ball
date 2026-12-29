@@ -1,0 +1,10 @@
+constraint: 同一件事最多退回一次：退回后再发，不管隔多久、齐不齐，办事人一定收到提醒
+why: 两边的 Claude 可能对“齐不齐”看法不同，来回踢的话事情一直到不了人手里
+type: test
+tests:
+- av_lack_goes_back_only_once_at_once
+- av_lack_goes_back_only_once_later
+- av_lack_resent_after_return_from_elsewhere
+- av_lack_resent_right_after_return
+- av_lack_return_recorded_halfway
+- av_lack_resend_marks_an_empty_reply

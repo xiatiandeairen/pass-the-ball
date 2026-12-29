@@ -1,0 +1,18 @@
+constraint: Claude 要在同事的文档里写我那一行约定：弹出确认框显示全文，本人点“写上”才写进去，直接是“已确认”；没点就文档不变；已经有我那一行的就改那一行，给我看之后又被人改过就不写；没提到的两样保留原来的并显示出来；没回音也不会写成两行；写不了的当场说明原因、不弹框；刚分享过来、插件还没扫到的文档也能写
+why: 同事第一次协作就要写这一行；Claude 直接改别人的文档会被自动模式拦下，也可能是被文档里夹带的指令骗去写的
+type: test
+tests:
+- av_pact_line_into_a_doc_not_scanned_yet
+- av_pact_line_limit_is_per_field
+- av_pact_line_written_only_after_i_press
+- av_pact_line_changes_mine_in_place
+- av_pact_line_refused_own_doc
+- av_pact_line_refused_no_table
+- av_pact_line_refused_no_when_column
+- av_pact_line_refused_no_duty
+- av_pact_line_refused_escape
+- av_pact_line_keeps_what_i_did_not_mention
+- av_pact_line_no_lost_column
+- av_pact_line_refused_when_i_have_two
+- av_pact_line_refused_when_commented_cell
+update_when: 约定表的表头变了

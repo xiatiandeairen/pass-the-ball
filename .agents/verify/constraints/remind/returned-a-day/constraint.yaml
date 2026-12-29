@@ -1,0 +1,8 @@
+constraint: 同事派给我的事退回后满 24 小时还没补，告诉我一次，写明缺什么、谁派的；点“给我看”就回到我手上。没满一天、已经补了的、派给别人的，不说
+why: 没装插件的同事收不到退回，不说的话两边都不知道，事情就卡住了
+type: test
+tests:
+- av_returned_for_a_day_is_told
+- av_returned_then_withdrawn_after_a_day
+- av_returned_then_withdrawn_before_a_day
+update_when: 24 小时这个假设值改了

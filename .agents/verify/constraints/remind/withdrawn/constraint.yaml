@@ -1,0 +1,19 @@
+constraint: 一件事被撤回、换人或删掉：原来的办事人看到“撤回了”或“不用办了”，点“知道了”才消失，新的办事人收到提醒；在我自己的文档里，同事派的也一样，我自己派给自己的不说；事情还在时不会误报
+why: 不知道事情撤了会白干；事情还在却说不用办了，会漏办
+type: test
+tests:
+- av_withdrawn_tells_previous_person
+- av_withdrawn_seen_halfway_still_tells
+- av_withdrawn_not_claimed_on_duplicate_number_or_broken_header
+- av_withdrawn_not_claimed_on_cut_paste_or_template_copy
+- av_withdrawn_not_claimed_after_outage_or_when_original_is_reused
+- av_withdrawn_not_claimed_when_table_is_cut_short
+- av_withdrawn_new_person_reminded_when_state_kept
+- av_new_item_leaves_other_states_alone
+- av_withdrawn_before_i_was_told_stays_quiet
+- av_withdrawn_after_i_asked_is_told
+- av_withdrawn_after_sent_again_is_told
+- av_shared_withdrawn_in_my_own_doc_is_told
+- av_shared_sent_back_carries_the_reason_of_the_one_who_asked
+- av_shared_typed_asker_is_treated_as_somebody_else
+update_when: 等多久没贴回来才算删了，这个时间变了

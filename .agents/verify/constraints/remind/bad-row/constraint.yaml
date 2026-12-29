@@ -1,0 +1,9 @@
+constraint: “谁办”不是单独一个 @某人、状态不是七个词之一、编号重复或表头写错：文档主人看到是哪里、错在哪，别人不会被提醒，插件也不去改那一行
+why: 写错了却没人知道，事情就等于没派出去
+type: test
+tests:
+- av_bad_row_tells_owner_only
+- av_bad_row_with_two_people_is_left_alone
+- av_bad_row_header_state_and_number_told_to_owner
+- av_bad_row_duplicate_number_on_first_sight
+update_when: 状态的七个词或“一行一个人”的约定变了

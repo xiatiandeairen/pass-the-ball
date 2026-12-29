@@ -1,0 +1,20 @@
+constraint: 派给我的事缺了我在约定里要求的信息：状态变成“待补充”，回复写明缺什么，我不被提醒；派这件事的人（没写谁派的算文档主人）被提醒，能补也能照样发；写进文档的只有约定原话里的字；别人在这一行写过的内容不被盖掉
+why: 这是“信息不全的事不打扰人”的兜底；回复大家都看得到，主对话里的话不能带出去
+type: test
+tests:
+- av_lack_goes_back_without_disturbing_me
+- av_lack_tells_owner_what_is_missing
+- av_lack_never_writes_words_outside_the_pact
+- av_lack_returned_row_deleted_stays_quiet
+- av_lack_row_changed_while_looking_topic
+- av_lack_row_changed_while_looking_reply
+- av_lack_reply_holds_only_image
+- av_lack_reply_holds_only_mention
+- av_lack_resend_keeps_reply_i_have_not_seen
+- av_lack_resend_keeps_words_a_person_wrote
+- av_lack_resend_keeps_a_picture
+- av_lack_resend_keeps_words_added_after_the_plugin_sentence
+- av_lack_resend_keeps_words_added_after_the_plugin_list
+- av_shared_lack_goes_back_to_the_one_who_asked
+- av_shared_lack_reaches_the_one_who_asked
+update_when: 退回时写的状态、回复的写法或谁来判断缺不缺变了

@@ -1,0 +1,10 @@
+constraint: 别人在我的文档里新写或改了自己的约定，停下来约 30 秒没再变：我被提醒一次，写明是谁、写了什么；只是对写好的内容点“可以”、装插件之前就有的、内容没变只是换了行，不提醒；不是文档主人的不提醒
+why: 约定是双方谈的，对方改了要求我不知道，下次还会带错东西；边打字边提醒会让人关掉插件
+type: test
+tests:
+- av_pact_news_tells_doc_owner_once
+- av_pact_news_waits_until_typing_stops
+- av_pact_news_is_only_for_doc_owner
+- av_pact_news_told_when_filled_in_before_confirming
+- av_pact_news_not_claimed_when_nothing_changed
+update_when: 约定表的列或“已确认”这个词变了

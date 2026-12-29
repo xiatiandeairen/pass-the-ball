@@ -1,0 +1,13 @@
+constraint: 没看成缺不缺信息（出错、超时、答非所问、写不进文档、看的那个窗口关了），或办事人没确认约定、没写要求：照常提醒办事人，不退回
+why: 这几种坏了的表现是“事情悄悄没人管”，很难发现
+type: test
+tests:
+- av_lack_look_failure_still_reminds_down
+- av_lack_look_failure_still_reminds_nonsense
+- av_lack_look_failure_still_reminds_mute
+- av_lack_not_checked_without_my_agreement
+- av_lack_not_checked_in_my_own_doc
+- av_lack_reminds_when_it_cannot_write_back
+- av_lack_other_window_is_looking
+- av_lack_long_doc_does_not_stop_the_others
+- av_lack_old_cache_still_reminds

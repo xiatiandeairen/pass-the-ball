@@ -1,0 +1,20 @@
+constraint: 设了“直接答”：只把文档里完整的一句原话（表格是整行）写进回复；引的话找不到、只截了一半、后面跟着问号、是引号里转述别人的，或就是问题那一行，都不发，只把草稿给本人看
+why: 替人回复的话对方会当真；编一句不存在的进度，比不回更伤信任
+type: test
+tests:
+- av_answer_not_sent_when_quote_is_made_up
+- av_answer_not_sent_when_quote_is_the_question
+- av_answer_quotes_the_doc_without_disturbing
+- av_answer_not_sent_when_quote_is_half_a_sentence
+- av_answer_not_sent_when_quote_is_cut_before_the_condition
+- av_answer_not_sent_when_quote_is_the_whole_question_row
+- av_answer_not_sent_when_quote_is_part_of_the_question_row
+- av_answer_not_sent_when_quote_is_itself_a_question
+- av_answer_not_sent_when_quote_is_one_cell_of_a_row
+- av_answer_not_sent_when_quote_is_somebody_elses_words
+- av_answer_not_sent_when_quote_is_one_sentence_in_a_cell
+- av_answer_not_sent_when_quote_is_part_of_an_english_row
+- av_answer_not_sent_when_quote_is_an_english_sentence_in_a_cell
+- av_answer_not_sent_when_quote_is_second_sentence_somebody_said
+- av_answer_not_sent_when_quote_is_asked_with_its_question_mark
+update_when: 能直接答的范围变了

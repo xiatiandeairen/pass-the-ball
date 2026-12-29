@@ -1,0 +1,7 @@
+constraint: 点按钮时那一行已经被别人改了：不覆盖别人的内容，能重做就重做，不能就告诉点的人没改成
+why: 文档是多人和多个 agent 一起改的；悄悄盖掉别人的话，没人会发现
+type: test
+tests:
+- av_no_overwrite_retries_then_tells
+- av_no_overwrite_without_edit_right_tells
+- av_no_overwrite_after_row_was_reassigned

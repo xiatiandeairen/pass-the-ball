@@ -1,0 +1,9 @@
+constraint: 要本人拍板、答应时间、动手的事，或对方点过“找本人”的事：不管怎么设置，都不代答，叫本人来看；对方点了“找本人”或本人点了“改一下”，这一类事收回直接答，以后先给本人过目
+why: 代答一旦答应了不该答应的事，收不回来；对方明说要找人还被机器挡着，会直接不用
+type: test
+tests:
+- av_answer_never_for_things_that_need_me
+- av_answer_asker_wants_me
+- av_answer_in_person_is_known_on_another_computer
+- av_answer_corrected_by_me
+- av_answer_corrected_by_web

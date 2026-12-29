@@ -1,0 +1,20 @@
+constraint: 文档里新增一行 @我、状态“未送达”，不管是文档主人还是同事加的，写没写谁派的，两个人同时加撞了编号也一样：在终端和桌面端，不输入任何话，到了本人设的时机就出现提醒（设成“马上”的约 20 秒内），通知只弹一次，状态自动变成“待处理”；缺信息的按 lack/returned 退回。除此之外插件自动写的只有两种，都以“agent：”开头，而且只写在空着的回复格里：设了直接答时写文档原话，攒到固定时间时写预计几点看
+why: 派事的人靠“待处理”知道对方收到了，办事的人靠提醒知道有事；断了哪头都得回去靠人喊。有未完成事项的文档约 10 秒看一次，其他文档轮流看、最长约 100 秒
+type: test
+tests:
+- av_new_item_reminds_once_and_marks_received
+- av_new_item_never_overwrites_state_changed_meanwhile
+- av_new_item_found_in_very_long_doc
+- av_new_item_leaves_other_states_alone
+- av_new_item_notified_once_across_glitches
+- av_new_item_in_second_table_with_same_number
+- av_new_item_not_repeated_when_numbers_shift
+- av_new_item_when_surface_attaches_late
+- av_new_item_waits_while_no_surface_is_attached
+- av_new_item_when_docs_connector_has_another_name
+- av_timing_holds_until_the_set_time
+- av_new_item_told_when_looks_cannot_be_saved
+- av_shared_task_from_colleague_reaches_me
+- av_shared_without_asker_still_reminds_me
+- av_shared_two_colleagues_with_the_same_number_both_arrive
+update_when: 状态的七个词、表头六列或轮询间隔变了
