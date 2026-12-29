@@ -302,7 +302,9 @@ test('av_shared_two_colleagues_with_the_same_number_both_arrive', async ($, on) 
   const { clock } = world(on, [d])
   await $.session.start(START)
   await clock.advance(26_000)
-  expect((await lines($)).sort()).toEqual(['要办 · 小李 · 协作 T1：事项T1', '要办 · 小王 · 协作 T1：另一件'])
+  // 分不清哪件先来，另外告诉文档主人一声。
+  expect((await lines($)).filter(l => !l.startsWith('出错')).sort()).toEqual(['要办 · 小李 · 协作 T1：事项T1', '要办 · 小王 · 协作 T1：另一件'])
+  expect((await lines($)).filter(l => l.startsWith('出错')).length).toBe(1)
   expect(d.rows.map(r => r.state)).toEqual(['待处理', '待处理'])
 })
 // 第一次看到这份文档：办完的事上留着的旧评论不翻出来，没办完的照样说
@@ -328,9 +330,9 @@ test('av_add_task_written_only_after_i_press', async ($, on) => {
   net.onDialog = async () => { expect([log.writes, d.rows.length, await lines($)]).toEqual([0, 3, []]) }
   expect(await add($, { doc: '协作', topic: ' 登录白屏，1.38.1\n' })).toContain('加上了')
   expect(log.dialogs).toEqual([ADD_DIALOG])
-  expect(d.rows[2]).toMatchObject({ no: 'T5', topic: '登录白屏，1.38.1', by: '@我', who: '@老陈', state: '未送达', reply: '' })
-  expect(d.rows[2]!.time).toMatch(/^\d\d-\d\d \d\d:\d\d$/)
-  expect([await lines($), d.rows.length]).toEqual([[], 4])
+  expect(d.rows[1]).toMatchObject({ no: 'T5', topic: '登录白屏，1.38.1', by: '@我', who: '@老陈', state: '未送达', reply: '' })
+  expect(d.rows[1]!.time).toMatch(/^\d\d-\d\d \d\d:\d\d$/)
+  expect([await lines($), d.rows.map(r => r.no)]).toEqual([[], ['T4', 'T5', 'T2', '']])
 })
 // U45.1 “改一下”、按 Esc、自己打一句话：都不写，并把我的意思告诉 Claude
 for (const [name, answer, said] of [['change', '改一下', '改'], ['escape_key', null, '没写'], ['own_words', '先别加，等我确认版本', '等我确认版本']] as const) test(`av_add_task_declined_${name}`, async ($, on) => {
@@ -463,6 +465,15 @@ test('av_add_task_two_at_once_get_two_numbers', async ($, on) => {
   expect(d.rows.map(r => r.no).sort()).toEqual(['T1', 'T2', 'T3'])
   expect(d.rows.map(r => r.topic).sort()).toEqual(['事项T1', '乙', '甲'].sort())
 })
+// 没有空行：接在没完成的后面，编号往后排
+test('av_add_task_numbered_after_the_biggest', async ($, on) => {
+  const d = theirs(row('T4', '@小李', '@老陈', '在办'), row('T2', '@小李', '@老陈', '已完成'))
+  const { clock } = world(on, [d])
+  await $.session.start(START)
+  await clock.advance(16_000)
+  await add($, { doc: '协作', topic: '登录白屏' })
+  expect(d.rows.map(r => r.no)).toEqual(['T4', 'T5', 'T2'])
+})
 // U45.5 看不见的字符会让显示的和写进去的不一样；标题下面 @ 的是我自己，就不知道主人是谁；表没读全会排错编号
 for (const [name, d, topic, why] of [
   ['escape', theirs(row('T1', '@小李', '@老陈', '在办')), '登录\u001b[2K白屏', '看不见的字符'],
@@ -507,7 +518,7 @@ for (const [name, hours, told] of [['after_a_day', 24, ['撤回 · 小李 · 协
   expect(await lines($)).toEqual([...told])
 })
 
-const promise = async ($: Engine, input: Record<string, unknown>) => ((await $.tool.call({ tool: 'mcp__pass-the-ball__write_pact', ...input } as never)) as unknown as { result: string }).result
+const promise = async ($: Engine, input: Record<string, unknown>) => ((await $.tool.call({ tool: 'mcp__pass-the-ball__write_pact', clashes: [], ...input } as never)) as unknown as { result: string }).result
 const TERMS = { duty: 'iOS 开发', not: '服务端（找后端）', kinds: [{ name: '修 bug', bring: '版本号' }] }
 /** 老陈的文档，约定里还没有我。 */
 const strangers = (): FakeDoc => ({ ...doc('协作', false, [row('T1', '@小李', '@老陈', '在办')]), pacts: [pact('@老陈')] })

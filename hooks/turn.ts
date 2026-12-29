@@ -2,7 +2,8 @@
 
 import type { Item } from '../types'
 import { cardText, cellAt, spotText, termsOf, type Spot, type Terms } from './card'
-import { AGAIN, BY_AGENT, CONFIRMED, IN_PERSON, KEPT, STATES, type Cell, type Pact, type Page, type Row, type Section, type State } from './table'
+import { AGAIN, BY_AGENT, CONFIRMED, IN_PERSON, KEPT, STATES, isSpare, type Cell, type Pact, type Page, type Row, type State } from './table'
+import { tidyOf, topOf } from './tidy'
 import { cut, faultIn, quoted } from './words'
 
 type Said = { id: string; seq: number; at: number; by?: string; name: string; text: string; isSelf: boolean }
@@ -37,13 +38,13 @@ type Seen = {
   at: number
 }
 type Gone = { uid: string; label: string; by: string; why: 'withdrawn' | 'dropped'; at: number; /** 刚派来就没了：这件事的提醒编号都以它开头，一条都没告诉过我就不用说。 */ after?: string }
-/** 同一个人在同一节提的几条建议合成一件事。at 是见过的最晚一条：接受掉一条不会变，又提了新的才再提醒。 */
+/** 同一个人在同一个标题下提的几条建议合成一件事。at 是见过的最晚一条：接受掉一条不会变，又提了新的才再提醒。 */
 type Batch = { key: string; place: string; title: string; by: string; name?: string; at: number; changes: string[] }
 /** 别人那一行约定，文档主人上次知道的样子。isDraft 是还没确认；isTouched 是没确认的时候改过，不只是主人起草的那样；next 是刚看到的新内容，停下来不改了才说；newsAt 是从什么时候起该说；heard 是主人评论过的那一版，那一版就算看过了。 */
 type Deal = { text: string; heard?: string; isDraft?: boolean; isTouched?: boolean; next?: { text: string; at: number }; newsAt?: number }
 export type Trouble = { count: number; reason: string; at: number }
 // 从文档里多读出一样东西时加 1：升级前存下的缓存缺这一样，要重读一遍才有。
-export const SHAPE = 5
+export const SHAPE = 6
 export type Doc = {
   shape: number
   slug: string
@@ -64,12 +65,19 @@ export type Doc = {
   pactSeen: Record<string, number>
   /** 只有文档主人记：别人的约定写了什么，按人存，剪切粘贴换了行也认得。没有就是第一次看，不翻旧账。 */
   deals?: Record<string, Deal>
-  sections: Section[]
   /** 别人提的、还没处理的建议。 */
   proposals: Batch[]
   /** 原来有事项表，现在一张都认不出。 */
   isTableLost: boolean
   seen: Record<string, Seen>
+  /** 事项表用过的最大编号，行删了也记着。 */
+  top?: number
+  /** 每一行第一次见到的时间，编号撞了看谁先来。 */
+  born?: Record<string, number>
+  /** 哪一刻起没再变过，停下来才整理。 */
+  stillAt?: number
+  /** 整理过、没整理成的那一版，变了再试。 */
+  triedRev?: number
   gone: Gone[]
   threads: Thread[]
   seq: number
@@ -78,12 +86,12 @@ export type Doc = {
   readTrouble?: Trouble
   writeTrouble?: Trouble
 }
-export const newDoc = (slug: string): Doc => ({ shape: SHAPE, slug, title: '', url: '', isOwner: false, rows: [], pacts: [], pactSeen: {}, sections: [], proposals: [], isTableLost: false, seen: {}, gone: [], threads: [], seq: 0, hasReadComments: false, scannedAt: 0 })
+export const newDoc = (slug: string): Doc => ({ shape: SHAPE, slug, title: '', url: '', isOwner: false, rows: [], pacts: [], pactSeen: {}, proposals: [], isTableLost: false, seen: {}, gone: [], threads: [], seq: 0, hasReadComments: false, scannedAt: 0 })
 
 // 剪切和粘贴是两次编辑，中间会被看到一眼：等这么久还没贴回来才算删了。假设值，够一次粘贴。
 const MISSING_MS = 30_000
-// 在网页里是边打字边存的，约定这么久没再变才算写完。假设值。
-const TYPING_MS = 30_000
+// 在网页里是边打字边存的，约定和事项表这么久没再变才算写完。假设值。
+export const TYPING_MS = 30_000
 
 // 派给我的事退回后，这么久还没人补就告诉我：没装插件的人收不到退回。假设值。
 const STALE_MS = 24 * 3_600_000
@@ -97,9 +105,9 @@ export const findRow = (rows: Row[], id: string, no: string) => {
   return rows.find(r => r.id === id) ?? (no && same.length === 1 ? same[0] : undefined)
 }
 
-/** 谁办和状态都空着，是还没派出去的草稿，不算写错。 */
+/** 空行，和谁办、状态都空着的草稿，不算写错。 */
 const faultOf = (r: Row): string | undefined => {
-  if (!r.who.text && r.who.mentions.length === 0 && !r.state.text) return undefined
+  if (isSpare(r) || (!r.who.text && r.who.mentions.length === 0 && !r.state.text)) return undefined
   if (r.state.text === '已完成' || r.state.text === '已撤回') return undefined
   if (r.who.mentions.length > 1) return '谁办写了不止一个人，一行只能一个'
   const others = r.who.text.replace(/^@/, '').trim()
@@ -111,7 +119,7 @@ const faultOf = (r: Row): string | undefined => {
 
 const threadKey = (t: Thread) => `${t.id}/${t.last.seq}`
 const label = (no: string, topic: string) => no || cut(topic, 16)
-const isDispatched = (r: Row) => Boolean(r.state.text) && !faultOf(r)
+const isDispatched = (r: Row) => Boolean(r.state.text) && !isSpare(r) && !faultOf(r)
 export const isMineRow = (r: Row) => isDispatched(r) && r.who.mentions[0]?.isSelf === true
 /** 这件事是谁派的，补充、确认、撤回都归他。没写的算文档主人派的。手打的名字找不到人：派给文档主人的不能算他自己派的，其余的由文档主人代管。 */
 export const askerOf = (d: Doc, r: Row): { name: string; id?: string; isSelf: boolean; isTyped?: boolean } => {
@@ -175,14 +183,12 @@ export const isOnlyLack = (d: Doc, r: Row) => {
 /** 我写了不止一行时，先看没确认的。 */
 export const myPact = (d: Doc) => d.pacts.find(p => isMyPact(p) && !isConfirmed(p)) ?? d.pacts.find(isMyPact)
 
-const isOwnedByMe = (s: Section) => s.owners.some(o => o.isSelf)
-/** 事情还没完，而且和我有关：有没办完的事，或正文还有在写的节；改到一半、等着看有没有贴回来的也算。这样的文档要查评论。 */
+/** 事情还没完，而且和我有关：有没办完的事，或有人对我的正文提了建议；改到一半、等着看有没有贴回来的也算。这样的文档要查评论。 */
 export const isOpen = (d: Doc) =>
   Object.values(d.seen).some(s => s.missingAt) ||
   (d.isOwner && d.rows.some(r => faultOf(r))) ||
-  // 太长的文档看不出哪节还在写：有人提了建议就当没完。
-  (d.isOwner && d.proposals.some(p => p.place === '')) ||
-  ((d.rows.some(r => isDispatched(r) && OPEN.includes(r.state.text)) || d.sections.some(s => !s.isFinal)) && (d.isOwner || d.rows.some(r => isMineRow(r) || (isDispatched(r) && askerOf(d, r).isSelf)) || d.sections.some(isOwnedByMe)))
+  (d.isOwner && d.proposals.length > 0) ||
+  (d.rows.some(r => isDispatched(r) && OPEN.includes(r.state.text)) && (d.isOwner || d.rows.some(r => isMineRow(r) || (isDispatched(r) && askerOf(d, r).isSelf))))
 /** 要不要查评论。有协作约定的文档一直开着：事都办完了，大家还会来谈约定、问说明。只是不用每轮都查。 */
 export const isListening = (d: Doc) => isOpen(d) || (d.pacts.length > 0 && (d.isOwner || d.pacts.some(isMyPact)))
 /** 这串评论是不是在商量我那行约定，还没答。 */
@@ -229,7 +235,7 @@ const dealsOf = (d: Doc, page: Page, now: number): Doc['deals'] => {
 
 export const applyPage = (d: Doc, page: Page, now: number): Doc => {
   const pactSeen = Object.fromEntries(page.pacts.filter(p => isMyPact(p) && !isConfirmed(p)).map(p => [pactId(p), d.pactSeen[pactId(p)] ?? now]))
-  const base = { ...d, pactSeen, deals: dealsOf(d, page, now), sections: page.sections, proposals: batchOf(d, page), rev: page.rev, owner: page.owner ?? d.owner, pacts: page.pacts, hasOldPact: page.hasOldPact && page.pactTables.length === 0 }
+  const base = { ...d, pactSeen, deals: dealsOf(d, page, now), proposals: batchOf(d, page), rev: page.rev, stillAt: page.rev === d.rev ? (d.stillAt ?? now) : now, owner: page.owner ?? d.owner, pacts: page.pacts, hasOldPact: page.hasOldPact && page.pactTables.length === 0 }
   // 表头被改坏时一行都读不到。这不等于事情没了：记忆留着，等认得出再比较。
   if (!page.hasTable) return { ...base, rows: [], isTableLost: page.isMisnamed || d.isTableLost || d.rows.length > 0 }
 
@@ -288,7 +294,8 @@ export const applyPage = (d: Doc, page: Page, now: number): Doc => {
     if (page.isPartial) seen[id] = old
     else if (OPEN.includes(old.state)) seen[id] = { ...old, missingAt: old.missingAt ?? now }
   }
-  return { ...base, rows, isTableLost: false, seen, gone }
+  const born = Object.fromEntries(rows.map(r => [r.id, d.born?.[r.id] ?? now]))
+  return { ...base, rows, isTableLost: false, seen, gone, born, top: topOf(rows, d.top) }
 }
 
 /** 找不到的行等够了时间还没回来，才算删了。文档没变化时也要看，所以单独一步。 */
@@ -315,7 +322,7 @@ const JUST_MS = 2 * 60_000
 
 export const applyComments = (d: Doc, news: Utterance[], now: number): Doc => {
   const threads = new Map(d.threads.map(t => [t.id, t]))
-  // 第一次看这份文档：正文里的旧评论早就在那了，只有挂在没办完的事、约定或写了负责人的节上的才算没看过。
+  // 第一次看这份文档：正文里的旧评论早就在那了，只有挂在没办完的事、约定上的才算没看过。
   const isFirst = !d.hasReadComments
   // 我在别人那张约定上评论过，就算看过那一版了。以这次读之前知道的那一版为准：评论前后刚好又改了的，还是要告诉我。
   const deals = { ...d.deals }
@@ -327,7 +334,7 @@ export const applyComments = (d: Doc, news: Utterance[], now: number): Doc => {
     if (deal) deals[key] = { ...deal, heard: deal.next?.text ?? deal.text }
     else if (now - at <= JUST_MS) deals[key] = { text: '', heard: dealText(p) }
   }
-  const live = [...d.rows.filter(r => r.state.text !== '已完成' && r.state.text !== '已撤回'), ...d.pacts, ...d.sections]
+  const live = [...d.rows.filter(r => r.state.text !== '已完成' && r.state.text !== '已撤回'), ...d.pacts]
   for (const u of news) {
     // 删掉的评论不用再回；删的是开头那条，整串都没了。
     if (u.verb === 'delete') for (const t of threads.values()) {
@@ -366,6 +373,10 @@ export const itemsOf = (d: Doc): Item[] => {
 
   if (d.isOwner && d.isTableLost) item('bad', 'table', '', '', place, '认不出事项表：表头要有编号、事项、谁办、状态、回复、最近更新，一字不差', 0)
   if (d.isOwner && d.hasOldPact) item('old', 'pact', '', '', place, '约定还是以前的一张表，已经不起作用。要换成两张：一张写谁负责、不负责什么，一张写什么事来找、要带什么', 0)
+  // 整理得好的不用说，过一会儿就好了。
+  // 上一版存下的行没有编号那一格，等重读。
+  const tidy = d.isOwner && d.rows.every(r => r.mark) ? tidyOf(d.rows, d.top ?? 0, d.born ?? {}) : undefined
+  for (const r of tidy?.stuck ?? []) if (d.seen[r.id]) item('bad', `${r.id}/same`, r.id, '', `${place}第 ${r.line} 行`, `编号 ${r.no} 和别的行一样，分不清哪件先来，或上面挂着评论，改一个就好`, 0)
   for (const r of d.rows) {
     const fault = faultOf(r)
     if (fault) {
@@ -375,7 +386,7 @@ export const itemsOf = (d: Doc): Item[] => {
     if (!isDispatched(r)) continue
     const seen = d.seen[r.id]
     if (!seen) {
-      if (d.isOwner) item('bad', `${r.id}/copy`, r.id, '', `${place}第 ${r.line} 行`, `认不出：${r.no ? '编号' : '没写编号，事项'}和别的行一样`, 0)
+      if (d.isOwner && !tidy?.numbers.some(x => x.row === r)) item('bad', `${r.id}/copy`, r.id, '', `${place}第 ${r.line} 行`, `认不出：${r.no ? '编号' : '没写编号，事项'}和别的行一样`, 0)
       continue
     }
     const state = r.state.text
@@ -413,10 +424,8 @@ export const itemsOf = (d: Doc): Item[] => {
 
   // 不再查评论的文档，也就不能再显示：回没回过已经不知道了。
   if (!isListening(d)) return items
-  // 在写的节由负责人定；已定稿的，和没写负责人的，由文档主人定。
-  for (const p of d.proposals) {
-    const section = d.sections.find(s => s.id === p.place)
-    if (section && !section.isFinal ? !isOwnedByMe(section) : !d.isOwner) continue
+  // 正文由文档主人定。
+  for (const p of d.isOwner ? d.proposals : []) {
     const name = p.name ?? d.threads.flatMap(t => [...t.before, t.last]).find(s => s.by === p.by)?.name ?? '同事'
     item('suggest', `${p.key}/${p.at}`, '', name, `${place}${p.title === d.title ? '' : p.title}`, `建议改：${p.changes.join('；')}`, p.at, { url: d.url })
   }
@@ -424,10 +433,9 @@ export const itemsOf = (d: Doc): Item[] => {
   for (const t of d.threads) {
     if (t.isResolved || t.last.isSelf || reasons.includes(threadKey(t))) continue
     const r = d.rows.find(x => x.threads.includes(t.id))
-    const section = d.sections.find(s => s.threads.includes(t.id))
     const deal = d.pacts.find(p => p.threads.includes(t.id))
-    // 事项上的找派的人和办的人，还没派出去的不找办的人；约定上的找本人、文档主人和在这串里说过话的人；正文上的找这一节的负责人，没写负责人的找文档主人。
-    const isForMe = r ? (isMineRow(r) && !d.seen[r.id]?.isKept) || askerOf(d, r).isSelf : deal ? isMyPact(deal) || d.isOwner || t.before.some(x => x.isSelf) : section ? isOwnedByMe(section) : d.isOwner
+    // 事项上的找派的人和办的人，还没派出去的不找办的人；约定上的找本人、文档主人和在这串里说过话的人；正文上的找文档主人。
+    const isForMe = r ? (isMineRow(r) && !d.seen[r.id]?.isKept) || askerOf(d, r).isSelf : deal ? isMyPact(deal) || d.isOwner || t.before.some(x => x.isSelf) : d.isOwner
     if (!isForMe) continue
     const talk = askedOf(d, t)
     if (deal && talk) {
@@ -435,7 +443,7 @@ export const itemsOf = (d: Doc): Item[] => {
       item('talk', threadKey(t), deal.id, t.last.name, place, `想改“${spotText(talk)}”\n原来：${whole(talk.from) || '（没写）'}\n改成：${talk.to}${why ? `\n原因：${whole(why)}` : ''}`, t.last.at, { thread: t.id, talk: change })
       continue
     }
-    const where = `${place}${r ? label(r.no, r.topic.text) : deal ? `${deal.who.mentions[0]?.name ?? '同事'}的约定` : (section?.title ?? '')}`
+    const where = `${place}${r ? label(r.no, r.topic.text) : deal ? `${deal.who.mentions[0]?.name ?? '同事'}的约定` : ''}`
     item('comment', threadKey(t), r?.id ?? '', t.last.name, where, whole(t.last.text), t.last.at, { thread: t.id, full: t.last.text })
   }
   return items

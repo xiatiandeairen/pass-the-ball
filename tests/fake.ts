@@ -268,13 +268,34 @@ export const world = (on: On, docs: FakeDoc[], stored: Record<string, unknown> =
         await net.slowAnswer
         return say({ verdict: 'allow', rev })
       }
-      if (added.op === 'insert') {
+      // 事项表整行地加、删，和改编号那一格：一次写入里要么都成，要么都不成。
+      const noAt = (id: string) => d.rows.findIndex(r => `s1.${r.id}01` === id)
+      if (added.op === 'insert' || (added.op as string) === 'delete' || noAt(added.target.ids[0]!) >= 0) {
         const names = [...(xmlOf(d).match(/<table id='\.69'.*?<\/row>/)?.[0] ?? '').matchAll(/<cell.*?<\/cell>/g)].map(m => m[0].replace(/<[^>]*>/g, ''))
-        const cells = added.source!.from.content[0]!.content.map(c => (c.content[0]?.content ?? []).map(x => (x.type === 'mention' ? `@${x.user === 'me' ? '我' : x.user === 'o' ? '老陈' : x.user}` : x.type === 'dropdown' ? STATES[x.index!] : x.text)).join(''))
-        const at = (h: string) => cells[names.indexOf(h)] ?? ''
-        const near = d.rows.findIndex(r => `s1.${r.id}00` === added.target.ids[0])
-        if (added.side === 'end' ? added.target.ids[0] !== 's1.69' : near < 0) return say({ verdict: 'deny', reason: 'block_gone' }, true)
-        d.rows.splice(added.side === 'end' ? d.rows.length : added.side === 'after' ? near + 1 : near, 0, { no: at('编号'), topic: at('事项'), by: at('谁派的'), who: at('谁办'), state: at('状态'), reply: at('回复'), time: at('最近更新') })
+        const next = d.rows.map(r => ({ ...r }))
+        const gone: number[] = []
+        const hasComment = (r: FakeRow) => d.comments.some(c => c.row === r.no && !c.root)
+        for (const o of a.payload!.ops!) {
+          const [id = ''] = o.target.ids
+          if ((o.op as string) === 'delete') {
+            const at = next.findIndex(r => `s1.${r.id}00` === id)
+            if (at < 0 || o.ifHash !== 'x' || o.ifRev !== d.rev) return say({ verdict: 'deny', reason: 'guard_mismatch' }, true)
+            if (next[at]!.no && hasComment(next[at]!)) return say({ verdict: 'deny', reason: 'anchors_affected' }, true)
+            gone.push(next[at]!.id!)
+          } else if (o.op === 'insert') {
+            const cells = o.source!.from.content[0]!.content.map(c => (c.content?.[0]?.content ?? []).map(x => (x.type === 'mention' ? `@${x.user === 'me' ? '我' : x.user === 'o' ? '老陈' : x.user}` : x.type === 'dropdown' ? (x.index === undefined ? '' : STATES[x.index]) : x.text)).join(''))
+            const at = (h: string) => cells[names.indexOf(h)] ?? ''
+            const near = next.findIndex(r => `s1.${r.id}00` === id)
+            if (o.side === 'end' ? id !== 's1.69' : near < 0) return say({ verdict: 'deny', reason: 'block_gone' }, true)
+            next.splice(o.side === 'end' ? next.length : o.side === 'after' ? near + 1 : near, 0, { no: at('编号'), topic: at('事项'), ...(names.includes('谁派的') ? { by: at('谁派的') } : {}), who: at('谁办'), state: at('状态'), reply: at('回复'), time: at('最近更新') } as FakeRow)
+          } else {
+            const r = d.rows[noAt(id)]
+            if (!r || o.ifHash !== hashOf(marksOn(d, r.no) + words(r.no))) return say({ verdict: 'deny', reason: 'guard_mismatch' }, true)
+            if (r.no && hasComment(r)) return say({ verdict: 'deny', reason: 'anchors_affected' }, true)
+            next.find(x => x.id === r.id)!.no = o.with.from.content
+          }
+        }
+        d.rows.splice(0, d.rows.length, ...next.filter(r => r.id === undefined || !gone.includes(r.id)).map(r => { const old = d.rows.find(x => x.id !== undefined && x.id === r.id); return old ? Object.assign(old, r) : r }))
         d.rev += 1
         log.writes += 1
         if (net.isAnswerLost) { net.isAnswerLost = false; return { deny: 'fetch failed: socket closed' } }

@@ -3,7 +3,7 @@ import { expect, test, type Engine } from 'claude-code/testing'
 
 import { BAND, band, click, comment, doc, type FakeDoc, type FakePact, type FakeRow, lines, kindsOf, head, NOW, START, TAG, world } from './fake'
 
-const callTool = async ($: Engine, name: string, input: Record<string, unknown> = {}) => JSON.parse(((await $.tool.call({ tool: `mcp__pass-the-ball__${name}`, ...input } as never)) as unknown as { result: string }).result) as Record<string, unknown>
+const callTool = async ($: Engine, name: string, input: Record<string, unknown> = {}) => JSON.parse(((await $.tool.call({ tool: `mcp__pass-the-ball__${name}`, ...(name === 'write_pact' ? { clashes: [] } : {}), ...input } as never)) as unknown as { result: string }).result) as Record<string, unknown>
 const row = (no: string, by: string, who: string, state: string, reply = ''): FakeRow => ({ no, topic: `事项${no}`, by, who, state, reply })
 const pact = (who: string, confirm = '已确认', needs = '版本') => ({ who, duty: '测试', needs, confirm })
 const theirs = (...more: ReturnType<typeof pact>[]): FakeDoc => ({ ...doc('协作', false, [row('T1', '@小李', '@老陈', '在办')]), pacts: [pact('@老陈'), ...more] })
@@ -11,7 +11,7 @@ const TERMS = { said: '做 iOS', duty: 'iOS 开发', not: '服务端（找后端
 /** 文档里我那几行写成了什么。 */
 const cardIn = (p: FakePact) => [p.who, p.duty, p.not, kindsOf(p).map(k => [k.name, k.bring]), p.confirm]
 const MINE = ['@我', 'iOS 开发', '服务端（找后端）', [['修 bug', '版本号'], ['问进度', '哪个需求']], '已确认']
-const SPEC = { title: '和小林协作', ...TERMS, holds: 'tasks', edits: 'suggest', remind: '盯紧' }
+const SPEC = { title: '和小林协作', ...TERMS, holds: 'tasks', remind: '盯紧' }
 
 // U48 建文档：确认框里有全文，点“创建”才建；建好的文档插件自己认得，我那一行已确认，提醒方式也设好
 test('av_create_doc_only_after_i_press', async ($, on) => {
@@ -23,10 +23,10 @@ test('av_create_doc_only_after_i_press', async ($, on) => {
   const done = await callTool($, 'create_doc', SPEC)
   expect(done.link).toBe('https://claude.ai/artifact/new0')
   expect(log.dialogs[0]!.options).toEqual(['创建', '改一下'])
-  for (const said of ['和小林协作', 'iOS 开发', '原话：“做 iOS”', '不负责：服务端（找后端）', '修 bug：带上版本号', '只放任务和约定', '只能提建议', '盯紧']) expect(log.dialogs[0]!.text).toContain(said)
+  for (const said of ['和小林协作', 'iOS 开发', '原话：“做 iOS”', '不负责：服务端（找后端）', '修 bug：带上版本号', '只放任务和约定', '只由文档主人改', '盯紧']) expect(log.dialogs[0]!.text).toContain(said)
   const d = docs[0]!
-  expect([d.title, d.rows.map(r => [r.no, r.topic, r.who, r.state]), d.pacts!.map(cardIn)]).toEqual(['和小林协作', [['T1', '', '', '']], [MINE]])
-  for (const said of ['# 和小林协作', '每人只改自己的几行', '派的人和办的人', '提建议', '不是文档权限']) expect(d.body).toContain(said)
+  expect([d.title, d.rows.map(r => [r.no, r.topic, r.who, r.state]), d.pacts!.map(cardIn)]).toEqual(['和小林协作', [['', '', '', '']], [MINE]])
+  for (const said of ['# 和小林协作', '每人只改自己的几行', '派的人和办的人', '标题、正文、规矩和说明只由文档主人改', '不是文档权限']) expect(d.body).toContain(said)
   await clock.advance(16_000)
   const mine = await callTool($, 'list')
   expect(JSON.stringify(mine.settings)).toContain('"when":"马上"')
@@ -43,17 +43,16 @@ for (const [name, answer] of [['escape_key', null], ['change', '改一下']] as 
   expect([docs.length, log.writes]).toEqual([0, 0])
 })
 // U48.2 三种“别人怎么改”写进文档的话各不相同；看不懂的、有看不见的字符的不弹框
-for (const [edits, said] of [['suggest', '由文档主人定'], ['sections', '别人的节提建议'], ['anyone', '谁都能直接改']] as const) test(`av_create_doc_writes_the_rule_${edits}`, async ($, on) => {
+test('av_create_doc_writes_the_only_rule_for_content', async ($, on) => {
   const docs: FakeDoc[] = []
-  const { clock, log } = world(on, docs)
+  const { clock } = world(on, docs)
   await $.session.start(START)
   await clock.advance(16_000)
-  await callTool($, 'create_doc', { ...SPEC, holds: 'content', edits })
-  expect(docs[0]!.body).toContain(said)
-  expect(docs[0]!.body).toContain('已定稿的内容一律提建议')
-  expect(log.dialogs.length).toBe(1)
+  await callTool($, 'create_doc', { ...SPEC, holds: 'content', edits: 'anyone' })
+  expect(docs[0]!.body).toContain('标题、正文、规矩和说明只由文档主人改')
+  for (const gone of ['负责人', '谁都能', '已定稿', '自己那节']) expect(docs[0]!.body).not.toContain(gone)
 })
-for (const [name, bad] of [['unknown_rule', { edits: '随便' }], ['unknown_holds', { holds: 'x' }], ['no_duty', { duty: ' ' }], ['no_not', { not: '' }], ['no_kinds', { kinds: [] }], ['no_bring', { kinds: [{ name: '修 bug', bring: '' }] }], ['hidden_char', { duty: 'iOS\u202e开发' }], ['markup_title', { title: '# <b>' }], ['unknown_remind', { remind: '随缘' }]] as const) test(`av_create_doc_refused_${name}`, async ($, on) => {
+for (const [name, bad] of [['unknown_holds', { holds: 'x' }], ['no_duty', { duty: ' ' }], ['no_not', { not: '' }], ['no_kinds', { kinds: [] }], ['no_bring', { kinds: [{ name: '修 bug', bring: '' }] }], ['hidden_char', { duty: 'iOS\u202e开发' }], ['markup_title', { title: '# <b>' }], ['unknown_remind', { remind: '随缘' }]] as const) test(`av_create_doc_refused_${name}`, async ($, on) => {
   const docs: FakeDoc[] = []
   const { clock, log } = world(on, docs)
   await $.session.start(START)

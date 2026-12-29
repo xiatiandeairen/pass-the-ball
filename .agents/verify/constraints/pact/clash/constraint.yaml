@@ -1,0 +1,19 @@
+constraint: 写或改自己的约定、而这份文档里已经有别人的约定时：没和别人的对照过就不弹框，把别人的约定交给 Claude 去对照；对出来的重叠和没人管，在确认框里写明和谁、哪件事、建议怎么分；点了才写自己的，要对方改的写成他约定上的评论，他点“可以”才改；没点就什么都不写、不发；人名、类型对不上或同一格写了两条的不弹框
+why: 约定是一个一个定的，后写的人看不到冲突，两个人都会以为对方管，或同一件事找错人
+type: test
+tests:
+- av_clash_must_be_compared_first
+- av_clash_nothing_to_compare
+- av_clash_is_shown_and_sent_after_i_press
+- av_clash_declined_writes_nothing
+- av_clash_refused_unknown_person
+- av_clash_refused_unknown_type
+- av_clash_refused_no_split
+- av_clash_refused_same_cell_twice
+- av_clash_refused_not_a_list
+- av_clash_other_side_can_say_yes
+update_when: 约定表的表头变了，或“商量一条”的写法变了
+gaps:
+- 是不是重叠由 Claude 判断：它说没有、其实有，确认框里就看不到
+- 文档主人替别人起草、本人直接点“确认”的，不经过这一步
+- 两个人几乎同时写约定，后写的那位对照的是对方写之前的样子；写入时发现变了会不写，重来一次

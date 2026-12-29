@@ -1,4 +1,4 @@
-constraint: “谁办”不是单独一个 @某人、状态不是七个词之一、编号重复或表头写错：文档主人看到是哪里、错在哪，别人不会被提醒，插件也不去改那一行
+constraint: “谁办”不是单独一个 @某人、状态不是七个词之一、编号重复又分不清先后、或表头写错：文档主人看到是哪里、错在哪，别人不会被提醒，插件也不去改那一行；空行不算写错
 why: 写错了却没人知道，事情就等于没派出去
 type: test
 tests:
@@ -6,4 +6,10 @@ tests:
 - av_bad_row_with_two_people_is_left_alone
 - av_bad_row_header_state_and_number_told_to_owner
 - av_bad_row_duplicate_number_on_first_sight
+- av_blank_row_is_not_reported
+- av_tidy_same_number_unclear_tells_doc_owner
+- av_tidy_same_number_unclear_is_quiet_for_others
+- av_tidy_same_number_with_comment_is_told
 update_when: 状态的七个词或“一行一个人”的约定变了
+gaps:
+- 真文档的返回和假文档不一样：表格、评论、建议的格式变了，测试照样过

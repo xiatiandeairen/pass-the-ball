@@ -29,10 +29,13 @@ type El = { tag: string; attrs: Record<string, string>; kids: (El | string)[] }
 export type Cell = { id: string; text: string; /** 图片、@ 和没被接受的建议都没有文字，但也算有内容。 */ isBlank: boolean; /** 只有文字，没有图片这些。 */ isPlain: boolean; isCommented: boolean; blocks: { id: string; h: string }[]; mentions: { name: string; id?: string; isSelf: boolean; /** 这个 @ 在文档里的位置，评论挂在它上面。 */ at: string }[]; enumId?: string }
 export type Row = {
   id: string
+  h: string
   table: string
   /** 表里第几行，不算表头，从 1 数。 */
   line: number
   no: string
+  /** 编号那一格，要改编号时用。 */
+  mark: Cell
   topic: Cell
   /** 谁派的。 */
   by: Cell
@@ -43,17 +46,17 @@ export type Row = {
   /** 挂在这一行上的评论串。 */
   threads: string[]
 }
+/** 留给人手填的空行：事项、谁派的、谁办、回复都空着，也没人在上面评论过。只写了编号或状态，不算事项。 */
+export const isSpare = (r: Row) => [r.topic, r.by, r.who, r.reply].every(c => c.isBlank) && r.threads.length === 0
 /** 事情表里的一行：来找这个人的一类事，和要带什么。 */
 export type Kind = { id: string; h: string; table: string; who: Cell; name: Cell; bring: Cell; threads: string[] }
 /** 一个人的约定：职责表里他那一行，加上事情表里他的几行。 */
 export type Pact = { id: string; table: string; who: Cell; duty: Cell; not: Cell; confirm: Cell; kinds: Kind[]; /** 挂在这几行上的评论串。 */ threads: string[] }
-/** 写了负责人的一节。下面的小标题没另写负责人的，也归它。 */
-export type Section = { id: string; title: string; owners: { name: string; isSelf: boolean }[]; /** 已定稿；没写状态的当作还在写。 */ isFinal: boolean; /** 挂在这一节正文上的评论串。 */ threads: string[] }
-/** 一条还没被接受的建议。place 是它所在的节，没写负责人的取最近的标题。 */
+/** 一条还没被接受的建议。place 是离它最近的标题。 */
 export type Proposal = { id: string; by: string; name?: string; isSelf: boolean; at: number; change: string; /** 太长读不全的文档，不知道在哪，是空的。 */ place: string; title: string }
 /** 一张事项表或约定表：表头按从左到右的顺序，加一行时照着排。options 是状态或确认那一列的下拉框。 */
 export type Table = { id: string; heads: string[]; options?: string }
-export type Page = { rev: number; hasChanges: boolean; hasTable: boolean; tables: Table[]; pactTables: Table[]; kindTables: Table[]; /** 约定还是以前那一张表。 */ hasOldPact?: boolean; /** 约定表下面的几条维护要求。 */ rules: string[]; isMisnamed?: boolean; isPartial?: boolean; owner?: { name?: string; id?: string; isSelf?: boolean }; rows: Row[]; pacts: Pact[]; /** 事情表里的每一行，不管归没归到人。 */ kinds: Kind[]; sections: Section[]; proposals: Proposal[] }
+export type Page = { rev: number; hasChanges: boolean; hasTable: boolean; tables: Table[]; pactTables: Table[]; kindTables: Table[]; /** 约定还是以前那一张表。 */ hasOldPact?: boolean; /** 约定表下面的几条维护要求。 */ rules: string[]; isMisnamed?: boolean; isPartial?: boolean; owner?: { name?: string; id?: string; isSelf?: boolean }; rows: Row[]; pacts: Pact[]; /** 事情表里的每一行，不管归没归到人。 */ kinds: Kind[]; proposals: Proposal[] }
 
 const decode = (s: string) =>
   s.replace(/&(lt|gt|quot|apos|amp|#39);/g, (_, n: string) => ({ lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'", amp: '&' })[n] ?? '')
@@ -170,34 +173,22 @@ const changeText = ({ ins, del, style }: Record<'ins' | 'del' | 'style', string[
   return added ? `加上${added}` : removed ? `删掉${removed}` : quoted(style) ? `改${quoted(style)}的样式` : '改了一处'
 }
 
-/** 顺着标题往下走，算出每一节的负责人、挂在上面的评论，和每条建议落在哪一节。 */
-const readSections = (blocks: El[], doc: El): Pick<Page, 'sections' | 'proposals'> => {
-  const sections: Section[] = []
-  const path: { level: number; id: string; title: string; section?: Section }[] = []
+/** 顺着标题往下走，看每条建议落在哪个标题下面。 */
+const readProposals = (blocks: El[], doc: El): Proposal[] => {
+  let here = { id: '', title: '' }
   const changes = new Map<string, { place: string; title: string; text: string }>()
-  for (const [i, b] of blocks.entries()) {
-    const level = isProposed(b) ? 0 : Number(b.attrs.heading ?? 0)
-    if (level) {
-      while ((path.at(-1)?.level ?? 0) >= level) path.pop()
-      const here = { level, id: b.attrs.id ?? '', title: flat(textOf(b)), section: path.at(-1)?.section }
-      const line = blocks.slice(i + 1).find(x => !isProposed(x) && !(x.tag === 'paragraph' && isBlank(x)))
-      const owners = line?.tag === 'paragraph' && /^负责人\s*[:：]/.test(flat(textOf(line))) ? all(line, 'mention').map(m => ({ name: m.attrs.name ?? '同事', isSelf: m.attrs.self === 'true' })) : []
-      if (line && owners.length > 0) sections.push((here.section = { id: here.id, title: here.title, owners, isFinal: textOf(line).includes('已定稿'), threads: [] }))
-      path.push(here)
-    }
-    const here = path.at(-1)
-    here?.section?.threads.push(...all(b, 'comment').flatMap(c => c.attrs.id ?? []))
+  for (const b of blocks) {
+    if (!isProposed(b) && Number(b.attrs.heading ?? 0)) here = { id: b.attrs.id ?? '', title: flat(textOf(b)) }
     const found: Parameters<typeof changesIn>[1] = new Map()
     changesIn({ tag: '', attrs: {}, kids: [b] }, found)
-    // 一条建议改了好几处的，算在第一处所在的节。
-    for (const [n, one] of found) if (!changes.has(n)) changes.set(n, { place: here?.section?.id ?? here?.id ?? '', title: here?.section?.title ?? here?.title ?? '', text: changeText(one) })
+    // 一条建议改了好几处的，算在第一处所在的标题下。
+    for (const [n, one] of found) if (!changes.has(n)) changes.set(n, { place: here.id, title: here.title, text: changeText(one) })
   }
   const names = new Map(all(doc, 'mention').map(m => [m.attrs.user, m.attrs.name]))
-  const proposals = all(doc, 's').flatMap((s): Proposal[] => {
+  return all(doc, 's').flatMap((s): Proposal[] => {
     const change = changes.get(s.attrs.n ?? '')
     return change && s.attrs.id ? [{ id: s.attrs.id, by: s.attrs.by ?? '', name: names.get(s.attrs.by), isSelf: s.attrs.mine === '1', at: Date.parse(s.attrs.at ?? '') || 0, change: change.text, place: change.place, title: change.title }] : []
   })
-  return { sections, proposals }
 }
 
 export const readPage = (xml: string, sinceRev?: number): Page => {
@@ -205,7 +196,7 @@ export const readPage = (xml: string, sinceRev?: number): Page => {
   const doc = all(root, 'doc')[0] ?? root
   const blocks = doc.kids.filter((k): k is El => typeof k !== 'string' && !NOTES.includes(k.tag))
   const rev = Number(doc.attrs.rev ?? 0)
-  if (sinceRev !== undefined && doc.attrs.since !== 'unavailable' && blocks.every(b => b.tag === 'gap')) return { rev, hasChanges: false, hasTable: false, tables: [], pactTables: [], kindTables: [], rules: [], rows: [], pacts: [], kinds: [], sections: [], proposals: [] }
+  if (sinceRev !== undefined && doc.attrs.since !== 'unavailable' && blocks.every(b => b.tag === 'gap')) return { rev, hasChanges: false, hasTable: false, tables: [], pactTables: [], kindTables: [], rules: [], rows: [], pacts: [], kinds: [], proposals: [] }
 
   const firstTable = blocks.findIndex(b => b.tag === 'table')
   const byline = blocks.slice(0, Math.max(0, firstTable)).flatMap(b => all(b, 'mention'))[0]
@@ -254,11 +245,11 @@ export const readPage = (xml: string, sinceRev?: number): Page => {
       const cells = all(r, 'cell')
       const [no, topic, who, state, reply, time] = at.map(n => cellOf(cells[n]))
       if (!no || !topic || !who || !state || !reply || !time) return []
-      return [{ id: r.attrs.id ?? '', table: table.attrs.id ?? '', line: i + 1, no: no.text, topic, by: cellOf(cells[names.indexOf(BY_HEADER)]), who, state, reply, time, threads: all(r, 'comment').flatMap(c => c.attrs.id ?? []) }]
+      return [{ id: r.attrs.id ?? '', h: r.attrs.h ?? '', table: table.attrs.id ?? '', line: i + 1, no: no.text, mark: no, topic, by: cellOf(cells[names.indexOf(BY_HEADER)]), who, state, reply, time, threads: all(r, 'comment').flatMap(c => c.attrs.id ?? []) }]
     })
   })
   const pactAt = blocks.findLastIndex(b => b.tag === 'table' && [pactTables[0]?.id, kindTables[0]?.id].includes(b.attrs.id))
   const below = pactAt < 0 ? undefined : blocks.slice(pactAt + 1).find(b => !(b.tag === 'paragraph' && isBlank(b)))
   const rules = below?.tag === 'list' ? all(below, 'listItem').map(x => flat(mentionsAsText(x))).filter(Boolean) : []
-  return { rev, hasChanges: true, hasTable: tables.length > 0, tables, pactTables, kindTables, hasOldPact, rules, isMisnamed, owner: byline && { name: byline.attrs.name, id: byline.attrs.user, isSelf: byline.attrs.self === 'true' }, rows, pacts: withKinds(pacts, kinds), kinds, ...readSections(blocks, doc) }
+  return { rev, hasChanges: true, hasTable: tables.length > 0, tables, pactTables, kindTables, hasOldPact, rules, isMisnamed, owner: byline && { name: byline.attrs.name, id: byline.attrs.user, isSelf: byline.attrs.self === 'true' }, rows, pacts: withKinds(pacts, kinds), kinds, proposals: readProposals(blocks, doc) }
 }

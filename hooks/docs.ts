@@ -3,7 +3,8 @@
 import type { EngineInterface } from 'claude-code'
 
 import { cellAt, isSameCard, termsOf, type Draft, type Spot, type Terms } from './card'
-import { AGAIN, BY_AGENT, BY_HEADER, CONFIRMED, KEPT, LANDMARKS, plainText, readPage, tablesIn, withKinds, type Pact, type Page, type Row, type State, type Table } from './table'
+import { AGAIN, BY_AGENT, BY_HEADER, CONFIRMED, isSpare, KEPT, LANDMARKS, plainText, readPage, tablesIn, withKinds, type Pact, type Page, type Row, type State, type Table } from './table'
+import { isTidy, nextNo, sparesIn, tidyOf, type Tidy } from './tidy'
 import { applyComments, applyPage, findRow, isOneLine, isActive, isConfirmed, isListening, isMyPact, newDoc, settle, type Doc, type Trouble, type Utterance } from './turn'
 import { quoted } from './words'
 
@@ -105,7 +106,7 @@ async function view($: EngineInterface, slug: string, node: string, sinceRev?: n
   } catch (err) {
     if (!/exceeds maximum allowed/i.test(String(err))) throw err
   }
-  // 文档太长，一次读不完（实测 13 万字符会被拒）：按表头找到事项表和约定表，只读那几张表。正文分不了节，建议只知道有、不知道在哪，都交给文档主人。
+  // 文档太长，一次读不完（实测 13 万字符会被拒）：按表头找到事项表和约定表，只读那几张表。建议只知道有、不知道在哪。
   const suggested = read({ kind: 'suggestions' }).then(b => b.data?.suggestions ?? [], () => [])
   const hits = await Promise.all(LANDMARKS.map(async text => tablesIn((await read({ kind: 'search', text })).data?.xml ?? '')))
   const found = { rev: Math.min(...hits.map(h => h.rev)), ids: [...new Set(hits.flatMap(h => h.ids))] }
@@ -113,7 +114,7 @@ async function view($: EngineInterface, slug: string, node: string, sinceRev?: n
     const { data } = await read({ kind: 'view', parentId })
     return { ...readPage(data?.xml ?? ''), isPartial: data?.complete === false }
   }))
-  return { rev: found.rev, hasChanges: true, hasTable: pages.some(p => p.hasTable), tables: pages.flatMap(p => p.tables), pactTables: pages.flatMap(p => p.pactTables), kindTables: pages.flatMap(p => p.kindTables), hasOldPact: pages.some(p => p.hasOldPact), rules: [], isPartial: pages.some(p => p.isPartial), rows: pages.flatMap(p => p.rows), pacts: withKinds(pages.flatMap(p => p.pacts), pages.flatMap(p => p.kinds)), kinds: pages.flatMap(p => p.kinds), sections: [], proposals: (await suggested).map(s => ({ id: s.id, by: s.by, isSelf: s.mine === true, at: Date.parse(s.at) || 0, change: '文档太长，去文档里看改了什么', place: '', title: '' })) }
+  return { rev: found.rev, hasChanges: true, hasTable: pages.some(p => p.hasTable), tables: pages.flatMap(p => p.tables), pactTables: pages.flatMap(p => p.pactTables), kindTables: pages.flatMap(p => p.kindTables), hasOldPact: pages.some(p => p.hasOldPact), rules: [], isPartial: pages.some(p => p.isPartial), rows: pages.flatMap(p => p.rows), pacts: withKinds(pages.flatMap(p => p.pacts), pages.flatMap(p => p.kinds)), kinds: pages.flatMap(p => p.kinds), proposals: (await suggested).map(s => ({ id: s.id, by: s.by, isSelf: s.mine === true, at: Date.parse(s.at) || 0, change: '文档太长，去文档里看改了什么', place: '', title: '' })) }
 }
 
 /** 按链接直接打开一份文档：刚分享过来的，定时那一轮还没扫到。me 是我的账号，还没认出来就给空的。 */
@@ -135,7 +136,7 @@ async function scan($: EngineInterface, d: Doc, now: number): Promise<Doc> {
   if (news.length === 0) return { ...next, hasReadComments: true }
   // 评论不改文档版本，要重读一次才知道新评论挂在哪一行；再从上次的样子重新比较，“不行”和它的原因才合得到一起。
   const page = await view($, d.slug, node)
-  return settle(applyPage({ ...applyComments({ ...last, rows: page.rows, pacts: page.pacts, sections: page.sections }, news, now), rows: last.rows }, page, now), now)
+  return settle(applyPage({ ...applyComments({ ...last, rows: page.rows, pacts: page.pacts }, news, now), rows: last.rows }, page, now), now)
 }
 
 export const troubled = (old: Trouble | undefined, err: unknown, now: number): Trouble => ({ count: (old?.count ?? 0) + 1, reason: String(err), at: now })
@@ -213,8 +214,8 @@ const textOps = (cell: Row['time'], text: string, rev: number): Op[] => cell.blo
 
 /** 重读，仍然是要改的样子才写；写的那一刻被别人抢先，就重读再判断一次。plan 返回空就是不用写了。
  * 没收到回音不等于没写成：重读时已经是要的样子，就算写成了。
- * 加一行、去掉一行没有“这一格没变过”可以核对，所以带上读到的版本：文档动过就整次不写，免得撞编号，或迟到的那次又加一行。 */
-async function rewrite($: EngineInterface, d: Doc, plan: (page: Page) => Promise<Op[] | undefined>, isWritten: (page: Page) => boolean): Promise<boolean> {
+ * 加一行、去掉一行没有“这一格没变过”可以核对，所以带上读到的版本：文档动过就整次不写，免得撞编号，或迟到的那次又加一行。isStrict 是只改格子也要这样。 */
+async function rewrite($: EngineInterface, d: Doc, plan: (page: Page) => Promise<Op[] | undefined>, isWritten: (page: Page) => boolean, isStrict = false): Promise<boolean> {
   const node = d.node ?? (await firstTab($, d.slug)).node
   for (let attempt = 0; ; attempt++) {
     const page = await view($, d.slug, node)
@@ -222,7 +223,7 @@ async function rewrite($: EngineInterface, d: Doc, plan: (page: Page) => Promise
     const ops = await plan(page)
     if (!ops) return false
     try {
-      await callDocs($, 'update', { ref: { object: 'node', id: node }, engine: 'prose', container: inDoc(d.slug), payload: { ops, ...(ops.some(o => o.op !== 'replace') ? { ifRev: page.rev } : {}) } })
+      await callDocs($, 'update', { ref: { object: 'node', id: node }, engine: 'prose', container: inDoc(d.slug), payload: { ops, ...(isStrict || ops.some(o => o.op !== 'replace') ? { ifRev: page.rev } : {}) } })
       return true
     } catch (err) {
       if (attempt > 0) throw err
@@ -323,6 +324,26 @@ export async function lookForTask($: EngineInterface, d: Doc, who: string): Prom
   return { doer: { id, name }, pact: pacts.find(p => p.who.mentions[0]?.id === id) }
 }
 
+/** 去掉多出来的空行，表尾留一行给人手填。空行不写编号，状态那格带着下拉框。 */
+const spareOps = (page: Page, { table: id, extra, needsOne }: Tidy['spares'][number]): Op[] => {
+  const table = page.tables.find(t => t.id === id)
+  const state: Op | undefined = table?.options ? { type: 'dropdown', enum: table.options } : undefined
+  return [
+    ...(needsOne && table ? [{ op: 'insert', target: { kind: 'blocks', ids: [id] }, side: 'end', source: rowsOf(table, [state ? { 状态: state } : {}]) }] : []),
+    ...extra.map(r => ({ op: 'delete', target: { kind: 'blocks', ids: [r.id] }, ifHash: r.h, ifRev: page.rev })),
+  ]
+}
+
+/** 把我这份文档的事项表整理好：编号和空行。和我看到的不是同一版就先不动，等人停下来。 */
+export async function tidyUp($: EngineInterface, d: Doc): Promise<boolean> {
+  const planIn = (page: Page) => tidyOf(page.rows, d.top ?? 0, d.born ?? {})
+  return rewrite($, d, async page => {
+    if (page.isPartial || page.rev !== d.rev) return undefined
+    const plan = planIn(page)
+    return isTidy(plan) ? undefined : [...plan.numbers.flatMap(({ row, no }) => textOps(row.mark, no, page.rev)), ...plan.spares.flatMap(x => spareOps(page, x))]
+  }, page => isTidy(planIn(page)), true)
+}
+
 /** 加一件事，写在没完成的后面、办完的前面。同事的文档换了主人就不写。同一件已经在表里、还没办完的，不另加一行：还停在“待补充”的改成这次要的样子；对方已经收到了、这次却要先留着，返回 'out'；用的是原来那一行，返回 'same'；reply 没能写进那一行，返回 'unsaid'。 */
 export async function addTask($: EngineInterface, d: Doc, { doer, topic, state, reply }: { doer: Person; topic: string; state: State; reply?: string }, now: number): Promise<boolean | 'same' | 'out' | 'unsaid'> {
   const isOver = (r: Row) => r.state.text === '已完成' || r.state.text === '已撤回'
@@ -364,11 +385,10 @@ export async function addTask($: EngineInterface, d: Doc, { doer, topic, state, 
     }
     if (!table || page.isPartial || (!d.isOwner && (page.owner ?? d.owner)?.id !== doer.id)) return undefined
     const rows = page.rows.filter(r => r.table === table.id)
-    const no = Math.max(0, ...page.rows.map(r => Number(/^T(\d+)$/i.exec(r.no)?.[1] ?? 0))) + 1
-    const cells: Record<string, Op> = { 编号: text(`T${no}`), 事项: text(topic), [BY_HEADER]: { type: 'mention', user: 'me' }, 谁办: { type: 'mention', user: doer.id }, 状态: await pickedIn($, d.slug, table, state), ...(reply ? { 回复: text(reply) } : {}), 最近更新: text(dateText(now)) }
-    const last = rows.filter(r => r.state.text && !isOver(r)).at(-1)
-    const near = last ?? rows.find(isOver)
-    return [{ op: 'insert', target: { kind: 'blocks', ids: [near?.id ?? table.id] }, side: last ? 'after' : near ? 'before' : 'end', source: rowsOf(table, [cells]) }]
+    const cells: Record<string, Op> = { 编号: text(nextNo(page.rows, d.top)), 事项: text(topic), [BY_HEADER]: { type: 'mention', user: 'me' }, 谁办: { type: 'mention', user: doer.id }, 状态: await pickedIn($, d.slug, table, state), ...(reply ? { 回复: text(reply) } : {}), 最近更新: text(dateText(now)) }
+    const last = rows.filter(r => r.state.text && !isSpare(r) && !isOver(r)).at(-1)
+    const near = last ?? rows.find(r => isOver(r) || isSpare(r))
+    return [{ op: 'insert', target: { kind: 'blocks', ids: [near?.id ?? table.id] }, side: last ? 'after' : near ? 'before' : 'end', source: rowsOf(table, [cells]) }, ...spareOps(page, { table: table.id, ...sparesIn(page.rows, table.id) })]
   }, page => {
     const row = same(page)
     return row !== undefined && isAsAsked(page, row)

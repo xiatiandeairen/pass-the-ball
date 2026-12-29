@@ -1,0 +1,41 @@
+constraint: 事项表写了内容才算事项、才有编号：空行不占号，新加的接着用过的最大号，删掉的号不再用。被手改过、约 30 秒没人再动后，文档主人的插件不弹框地整理：漏写和写得不对的编号补成 T 编号，撞号的由后加的换新号，多余的空行去掉、表尾留一行没编号的；没填完的、办完的、复制来当模板的不动；分不清先后或挂着评论的不动，告诉文档主人；有人正在改、表读不全、不是文档主人的，不整理；改不了也不反复试
+why: 编号是大家说事、回评论时认事情的依据，重复或跳号会说错事；整理时改错一行，别人写的内容就丢了
+type: test
+tests:
+- av_number_new_task_blank_with_number
+- av_number_new_task_blank_without_number
+- av_number_new_task_blank_with_only_a_state
+- av_number_new_task_several_blanks
+- av_number_new_task_blank_after_finished
+- av_number_new_task_blank_before_others
+- av_number_new_task_someone_started_filling
+- av_number_new_task_a_reply_only
+- av_number_new_task_numbers_typed_by_hand
+- av_number_new_task_no_blank_at_all
+- av_number_commented_blank_is_kept
+- av_number_of_a_deleted_row_is_not_used_again
+- av_tidy_blank_loses_its_number
+- av_tidy_only_one_blank_is_left
+- av_tidy_filled_without_number
+- av_tidy_plain_digits
+- av_tidy_digits_already_taken
+- av_tidy_odd_number
+- av_tidy_leaves_alone_half_filled
+- av_tidy_leaves_alone_one_blank_at_the_end
+- av_tidy_leaves_alone_blank_being_filled
+- av_tidy_leaves_alone_finished_ones
+- av_tidy_leaves_alone_copied_as_a_template
+- av_tidy_same_number_later_one_moves
+- av_tidy_same_number_unclear_tells_doc_owner
+- av_tidy_same_number_unclear_is_quiet_for_others
+- av_tidy_same_number_with_comment_is_told
+- av_tidy_waits_until_typing_stops
+- av_tidy_not_when_not_the_owner
+- av_tidy_not_when_partly_read
+- av_tidy_gives_way_to_a_fresh_edit
+- av_tidy_refused_is_not_retried_forever
+update_when: 事项表的表头或编号的写法变了
+gaps:
+- 文档主人没开 Claude Code：没人整理，手填的行要等他打开才有编号
+- 删掉的最大号只有这台电脑见过才记得：换电脑或第一次打开的人会重用它
+- 真文档的返回和假文档不一样，格式变了测试照样过

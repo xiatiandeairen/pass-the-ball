@@ -12,7 +12,7 @@ const pact = (who: string, kinds: FakeKind[] = [BUG, PLAN], confirm = '已确认
 const OWNER = "<mention id='.18' user='我' name='我' self='true'/>"
 const mine = (pacts: FakePact[], ...rows: FakeRow[]): FakeDoc => ({ ...doc('协作', true, rows), byline: OWNER, pacts })
 const theirs = (pacts: FakePact[], ...rows: FakeRow[]): FakeDoc => ({ ...doc('协作', false, rows), pacts })
-const call = async ($: Engine, name: string, input: Record<string, unknown> = {}) => JSON.parse(((await $.tool.call({ tool: `mcp__pass-the-ball__${name}`, ...input } as never)) as unknown as { result: string }).result) as Record<string, string>
+const call = async ($: Engine, name: string, input: Record<string, unknown> = {}) => JSON.parse(((await $.tool.call({ tool: `mcp__pass-the-ball__${name}`, ...(name === 'write_pact' ? { clashes: [] } : {}), ...input } as never)) as unknown as { result: string }).result) as Record<string, string>
 const say = async ($: Engine, text: string) => { await $.prompt.submit({ text, origin: { kind: 'composer' } } as never) }
 const docsIn = (stored: Record<string, unknown>, key = 'settings:guest') => (stored[key] as { docs: Record<string, Setting> }).docs
 
@@ -309,7 +309,7 @@ test('av_created_doc_has_no_you_or_me', async ($, on) => {
   const { clock } = world(on, docs)
   await $.session.start(START)
   await clock.advance(16_000)
-  await call($, 'create_doc', { title: '和小林协作', said: '做开发', duty: '开发', not: '需求（找产品）', kinds: [BUG], holds: 'content', edits: 'sections' })
+  await call($, 'create_doc', { title: '和小林协作', said: '做开发', duty: '开发', not: '需求（找产品）', kinds: [BUG], holds: 'content' })
   expect(docs[0]!.body).toBeTruthy()
   expect(docs[0]!.body).not.toMatch(/[你我]/)
 })
