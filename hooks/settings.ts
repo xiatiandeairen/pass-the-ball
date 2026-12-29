@@ -59,23 +59,26 @@ export const renamedIn = (s: Settings, slug: string, kinds: KindRow[]): [string,
     const was = s.docs[slug]?.rows?.[k.id]
     return was !== undefined && was !== k.name ? [[was, k.name]] : []
   })
-/** 类改了名字，设置跟着走，几类一起改也各跟各的；新名字以前留下的设置不算数。 */
-export const renameKinds = (s: Settings, slug: string, renamed: [string, string][]): Settings => {
-  const old = s.docs[slug]
-  if (!old?.kinds || renamed.length === 0) return s
-  const { kinds, rows = {} } = old
-  const rest = Object.entries(kinds).filter(([k]) => !renamed.flat().includes(k))
-  const moved = renamed.flatMap(([from, to]) => (Object.hasOwn(kinds, from) ? [[to, kinds[from]!] as const] : []))
-  const named = Object.entries(rows).map(([id, name]) => [id, renamed.find(([from]) => from === name)?.[1] ?? name])
-  return { ...s, docs: { ...s.docs, [slug]: { ...old, kinds: Object.fromEntries([...rest, ...moved]), rows: Object.fromEntries(named) } } }
+/** 还没记过名字的行，按 before 记上。 */
+export const noteRows = (s: Settings, slug: string, before: KindRow[]): Settings => {
+  const doc = s.docs[slug]
+  return doc ? { ...s, docs: { ...s.docs, [slug]: { ...doc, rows: { ...Object.fromEntries(before.map(k => [k.id, k.name])), ...doc.rows } } } } : s
 }
-/** 照文档里现在的几类事对一遍：改了名的搬过去，新见到的行记下来。没有要改的就返回空。 */
+/**
+ * 照文档里现在的几类事对一遍，改了名的设置跟着走，几类一起改也各跟各的。没有要改的就返回空。
+ * 只认“哪一行、上次叫什么”，所以对几遍结果都一样。新名字以前留下的设置不算数；
+ * 那个名字原来的行还空着的，也不再认它，免得它回头拿走别人的设置。
+ */
 export const syncKinds = (s: Settings, slug: string, kinds: KindRow[]): Settings | undefined => {
-  const fresh = settled(kinds).filter(k => s.docs[slug]?.rows?.[k.id] !== k.name)
-  if (Object.keys(s.docs[slug]?.kinds ?? {}).length === 0 || fresh.length === 0) return undefined
-  const next = renameKinds(s, slug, renamedIn(s, slug, kinds))
-  const doc = next.docs[slug]!
-  return { ...next, docs: { ...next.docs, [slug]: { ...doc, rows: { ...doc.rows, ...Object.fromEntries(fresh.map(k => [k.id, k.name])) } } } }
+  const doc = s.docs[slug]
+  const fresh = settled(kinds).filter(k => doc?.rows?.[k.id] !== k.name)
+  if (!doc?.kinds || Object.keys(doc.kinds).length === 0 || fresh.length === 0) return undefined
+  const old = doc.kinds
+  const renamed = renamedIn(s, slug, kinds)
+  const rest = Object.entries(old).filter(([k]) => !renamed.flat().includes(k))
+  const moved = renamed.flatMap(([from, to]) => (Object.hasOwn(old, from) ? [[to, old[from]!] as const] : []))
+  const others = Object.entries(doc.rows ?? {}).filter(([, name]) => !renamed.some(([, to]) => to === name))
+  return { ...s, docs: { ...s.docs, [slug]: { ...doc, kinds: Object.fromEntries([...rest, ...moved]), rows: Object.fromEntries([...others, ...fresh.map(k => [k.id, k.name] as const)]) } } }
 }
 /** 刚在一份新文档里定了约定：同名的类，照我在别的文档里设过的来。已经设过的不动；没有可沿用的返回空。 */
 export const inheritKinds = (s: Settings, slug: string, names: string[]): Settings | undefined => {

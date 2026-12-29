@@ -323,6 +323,8 @@ for (const [name, was, more, answer, state, reply] of [
   ['returned_then_filled_in', 'agent：缺复现步骤', SENT, '加上', '未送达', '重新派出'],
   ['kept_and_someone_wrote', '小王：等一下，在问', SENT, '加上', '未送达', '小王：等一下，在问'],
   ['returned_with_words_added', '缺复现步骤；另外周三前要给包', SENT, '加上', '未送达', '缺复现步骤；另外周三前要给包'],
+  ['returned_with_words_after_the_list', 'agent：缺复现步骤，另外查到是登录缓存的问题', SENT, '加上', '未送达', 'agent：缺复现步骤，另外查到是登录缓存的问题'],
+  ['kept_with_words_after_the_list', '先留着：缺复现步骤，小李说周三给', SENT, '加上', '未送达', '之前缺复现步骤，小李说周三给'],
   ['kept_twice_with_other_lack', '先留着：缺 App 版本', TASK, '先留着', '待补充', '先留着：缺复现步骤'],
 ] as const) test(`av_same_task_again_${name}`, async ($, on) => {
   const d = theirs([pact('@老陈')], { ...row('T1', '@我', '@老陈', '待补充', was), topic: TASK.topic })
@@ -359,6 +361,8 @@ for (const [name, kinds] of [
 for (const [name, had, steps, left] of [
   ['in_a_chain', { 问进度: { how: 'auto' }, 定方案: { how: 'me' } }, [['问数据', '问进度']], { 问数据: { how: 'auto' }, 问进度: { how: 'me' } }],
   ['while_another_is_blank', { 问进度: { how: 'auto' }, 定方案: { how: 'me' } }, [['', '定方案'], ['', '定范围'], ['问数据', '定范围']], { 问数据: { how: 'auto' }, 定范围: { how: 'me' } }],
+  // 名字被另一类拿走的那一行：认不出它原来的设置，退回先拟好，不能反过来拿走别人的
+  ['onto_the_name_of_a_blank_one', { 问进度: { how: 'auto' }, 定方案: { how: 'me' } }, [['', '问进度'], ['问数据', '问进度']], { 问进度: { how: 'me' } }],
   ['onto_a_stale_name', { 定方案: { how: 'me' }, 问排期: { how: 'auto' } }, [['问进度', '问排期']], { 问排期: { how: 'me' } }],
   ['unset_onto_a_stale_name', { 问排期: { how: 'auto' } }, [['问进度', '问排期']], {}],
   ['after_clearing_it', { 定方案: { how: 'me' } }, [['问进度', ''], ['问进度', '问排期']], { 问排期: { how: 'me' } }],
@@ -550,13 +554,34 @@ test('av_kind_setting_is_kept_for_a_drafted_pact_renamed', async ($, on) => {
   expect(docsIn(log.stored)['新的']!.kinds).toEqual({ '修 bug': { how: 'auto' }, 定方案: { how: 'me' } })
 })
 // 重新派出、没说补了什么：办事人那边照样查缺，不当成有人回过话
-test('av_lack_checked_when_sent_again_without_words', async ($, on) => {
-  const d = theirs([pact('@我')], row('T1', '@小李', '@我', '未送达', '重新派出'))
+for (const isSeen of [false, true]) test(`av_lack_checked_when_sent_again_${isSeen ? 'after_being_kept' : 'without_words'}`, async ($, on) => {
+  const d = theirs([pact('@我')], isSeen ? row('T1', '@小李', '@我', '待补充', '先留着：缺复现步骤') : row('T1', '@小李', '@我', '未送达', '重新派出'))
   const { clock, log, net } = world(on, [d])
   net.lacks = { T1: ['复现步骤'] }
   await $.session.start(START)
+  await clock.advance(26_000)
+  if (isSeen) edit(d, 'T1', { state: '未送达', reply: '重新派出' })
   await clock.advance(40_000)
   expect([d.rows[0]!.state, d.rows[0]!.reply, log.notices]).toEqual(['待补充', 'agent：缺复现步骤', []])
+})
+// 约定写成了、回音还没到，定时那一轮先对过一遍：再对一遍也不丢
+for (const [name, kinds, left] of [
+  ['one', [{ name: '问排期', was: '问进度', bring: '哪件事' }, { name: '定方案', bring: '需求来源' }], { 问排期: { how: 'auto' }, 定方案: { how: 'me' } }],
+  ['chain', [{ name: '问数据', was: '问进度', bring: '哪件事' }, { name: '问进度', was: '定方案', bring: '需求来源' }], { 问数据: { how: 'auto' }, 问进度: { how: 'me' } }],
+] as const) test(`av_kind_setting_follows_a_rename_written_while_a_round_runs_${name}`, async ($, on) => {
+  const d = asked()
+  const { clock, log, net } = world(on, [d], set({ 问进度: { how: 'auto' }, 定方案: { how: 'me' } }))
+  await $.session.start(START)
+  await clock.advance(16_000)
+  let go: () => void = () => undefined
+  net.slowAnswer = new Promise<void>(r => { go = r })
+  const doing = call($, 'write_pact', { doc: '协作', kinds })
+  await clock.advance(12_000)
+  expect(docsIn(log.stored)['协作']!.kinds).toEqual(left as never)
+  go()
+  expect((await doing).done).toBeTruthy()
+  await clock.advance(30_000)
+  expect(docsIn(log.stored)['协作']!.kinds).toEqual(left as never)
 })
 // 先留着的那行上有人评论：办事人还是不知道有这件事
 test('av_kept_task_comment_never_reaches_the_other_side', async ($, on) => {

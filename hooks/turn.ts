@@ -267,11 +267,13 @@ export const applyPage = (d: Doc, page: Page, now: number): Doc => {
     const used = old?.reasons ?? []
     const fresh = isSentBack && !isSame ? d.threads.filter(t => r.threads.includes(t.id) && !t.isResolved && !t.last.isSelf && !used.includes(threadKey(t)) && (asker.isTyped || (t.last.by !== undefined && t.last.by === asker.id))).sort((a, b) => b.last.seq - a.last.seq)[0] : undefined
     const uid = old?.uid ?? r.id
+    // 派的人自己先留着的，没退回过：派过来时照样查缺。
+    const isKept = isMine && state === '待补充' && (isSame ? old.isKept === true : r.reply.text.startsWith(KEPT))
     seen[r.id] = {
       uid, no: r.no, topic: r.topic.text, state, isMine, by: asker.name, isByMe: asker.isSelf, isSentBack, isHandedOver,
-      wasReturned: isMine && (state === '待补充' || old?.wasReturned === true),
+      wasReturned: isMine && ((state === '待补充' && !isKept) || old?.wasReturned === true),
       isHeldBack: isMine && state === '待补充' && (isSame ? old.isHeldBack : r.reply.text.startsWith(BY_AGENT)),
-      isKept: isMine && state === '待补充' && (isSame ? old.isKept : r.reply.text.startsWith(KEPT)),
+      isKept,
       reason: isSame ? old.reason : fresh?.last.text,
       reasons: fresh ? [...used, threadKey(fresh)] : used,
       at: isSame || isReceived ? (old?.at ?? now) : now,

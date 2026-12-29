@@ -18,6 +18,7 @@ tests:
 - av_shared_lack_goes_back_to_the_one_who_asked
 - av_shared_lack_reaches_the_one_who_asked
 - av_lack_checked_when_sent_again_without_words
+- av_lack_checked_when_sent_again_after_being_kept
 update_when: 退回时写的状态、回复的写法或谁来判断缺不缺变了
 gaps:
 - 真 claude.ai 文档的返回和测试里的假文档不一样：表格、评论、下拉框的格式变了，测试照样过

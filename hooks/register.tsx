@@ -7,7 +7,7 @@ import { createDoc, EDITS, HOLDS, sourceText, specOf, specText } from './create'
 import { accountOf, addTask, cardOf, changeState, clockText, commentOnCard, confirmPact, dateText, isNotConnected, listDocs, lookAtMyPact, lookForTask, openDoc, refresh, replyTo, reviseMyPact, textOfDoc, troubled, whyNoEdit, writeMyPact } from './docs'
 import { DRAFTING_MS, isDrafter, startDraft, takeDraft } from './draft'
 import { isHeld, needsRush, judge, wasAnswered, wasReturned, type Batch, type Look, type Verdict } from './look'
-import { changeSettings, distrust, howOf, ignoreDoc, inheritKinds, isIgnored, needsKind, NO_SETTINGS, PRESETS, renamedIn, renameKinds, settingOf, type Settings, settingText, syncKinds, waitOf } from './settings'
+import { changeSettings, distrust, howOf, ignoreDoc, inheritKinds, isIgnored, needsKind, NO_SETTINGS, PRESETS, noteRows, renamedIn, settingOf, type KindRow, type Settings, settingText, syncKinds, waitOf } from './settings'
 import { BY_AGENT, IN_PERSON, KEPT, TERMS, type Pact, type Page, type Row, type State } from './table'
 import { askerOf, findRow, freshOf, isActive, isConfirmed, isMineRow, isMyPact, isOnlyLack, isReplyFree, isUntouched, itemsOf, kindRows, myPact, newDoc, pactKey, SHAPE, TALK_END, talkText, waitNote, wordsIn, type Doc, type Fresh } from './turn'
 import { cut, faultIn, lineOf, MAX_TEXT, quoted } from './words'
@@ -322,10 +322,17 @@ async function markReceived($: EngineInterface, box: Box, now: number) {
   return hasTried ? docs : undefined
 }
 
-/** 看过的事记的是旧类名，一起改：之后点“找本人”、数连着几次，都按现在的名字算。 */
-async function renameLooks($: EngineInterface, slug: string, renamed: [string, string][]) {
+/**
+ * 类改了名，设置和看过的事跟着走。before 是改之前的名字，还没记过的行按它算。
+ * 看过的事也记着类名，之后点“找本人”、数连着几次要按现在的名字算。设置最后存：它记着改过名没有，前面没存成，下一轮还会重来。
+ */
+async function followNames($: EngineInterface, slug: string, now: KindRow[], before: KindRow[] = []) {
+  const settings = noteRows(await loadSettings($), slug, before)
+  if (!syncKinds(settings, slug, now)) return
+  const renamed = renamedIn(settings, slug, now)
   const nameNow = (l: Look) => (l.slug === slug ? renamed.find(([from]) => from === l.kind)?.[1] : undefined)
   if (renamed.length > 0) await amend<Look[]>($, looksKey(), (old = []) => (old.some(nameNow) ? old.map(l => ({ ...l, kind: nameNow(l) ?? l.kind })) : undefined))
+  await amend<Settings>($, settingsKey(), (old = NO_SETTINGS) => syncKinds(noteRows(old, slug, before), slug, now))
 }
 
 /** 联网查一轮并存下来。被别的会话抢先时用它的结果，通知也归它弹。 */
@@ -347,14 +354,7 @@ async function fetchRound($: EngineInterface, box: Box, version: number, now: nu
       return
     }
     next = { at: now, busyUntil: 0, okAt: now, fails: 0, docs, notified: box.notified }
-    const settings = await loadSettings($)
-    for (const d of Object.values(docs)) {
-      const rows = kindRows(d)
-      if (!syncKinds(settings, d.slug, rows)) continue
-      // 设置最后存：它记着改过名没有，前面没存成，下一轮还会重来。
-      await renameLooks($, d.slug, renamedIn(settings, d.slug, rows))
-      await amend<Settings>($, settingsKey(), (old = NO_SETTINGS) => syncKinds(old, d.slug, rows))
-    }
+    for (const d of Object.values(docs)) await followNames($, d.slug, kindRows(d))
   } catch (err) {
     next = { ...box, at: now, busyUntil: 0, fails: box.fails + 1, error: reasonOf(err) }
   }
@@ -734,11 +734,10 @@ async function planPact($: EngineInterface, input: Record<string, unknown>): Pro
       write: async () => {
         if (card && !(await inTime($, writeMyPact($, d, card, seen)))) return CHANGED
         // 改名的先搬好，再看沿用：反过来，刚沿用的会被当成新名字以前留下的。
-        const renamed = (card?.kinds ?? []).flatMap((k): [string, string][] => (k.was && k.was !== k.name ? [[k.was, k.name]] : []))
-        if (renamed.length > 0) await (async () => {
-          await renameLooks($, d.slug, renamed)
-          await amend<Settings>($, settingsKey(), (old = NO_SETTINGS) => renameKinds(old, d.slug, renamed))
-        })().catch(() => undefined)
+        const before = (mine?.kinds ?? []).map(k => ({ id: k.id, name: k.name.text }))
+        const after = (card?.kinds ?? []).flatMap(k => before.filter(x => x.name === (k.was || k.name)).map(x => ({ id: x.id, name: k.name })))
+        // 没搬成也不要紧，下一轮扫到文档会再对一遍。
+        await followNames($, d.slug, after, before).catch(() => undefined)
         const kept = card && !(mine && isConfirmed(mine)) ? await inherit($, d.slug, card.kinds.map(k => k.name)) : ''
         const told = d.isOwner ? '' : `，${owner}会收到`
         if (!talk) return { done: `写上了${told}${kept}`, link: d.url }
