@@ -323,16 +323,16 @@ async function markReceived($: EngineInterface, box: Box, now: number) {
 }
 
 /**
- * 类改了名，设置和看过的事跟着走。
+ * 类改了名，设置和看过的事跟着走。before 是改之前的名字，还没记过的行按它算：刚沿用完、扫描那一轮没成时会用到。
  * 看过的事也记着类名，之后点“找本人”、数连着几次要按现在的名字算。设置最后存：它记着改过名没有，前面没存成，下一轮还会重来。
  */
-async function followNames($: EngineInterface, slug: string, now: KindRow[]) {
-  const settings = await loadSettings($)
+async function followNames($: EngineInterface, slug: string, now: KindRow[], before: KindRow[] = []) {
+  const settings = noteRows(await loadSettings($), slug, before)
   if (!syncKinds(settings, slug, now)) return
   const renamed = renamedIn(settings, slug, now)
   const nameNow = (l: Look) => (l.slug === slug ? renamed.find(([from]) => from === l.kind)?.[1] : undefined)
   if (renamed.length > 0) await amend<Look[]>($, looksKey(), (old = []) => (old.some(nameNow) ? old.map(l => ({ ...l, kind: nameNow(l) ?? l.kind })) : undefined))
-  await amend<Settings>($, settingsKey(), (old = NO_SETTINGS) => syncKinds(old, slug, now))
+  await amend<Settings>($, settingsKey(), (old = NO_SETTINGS) => syncKinds(noteRows(old, slug, before), slug, now))
 }
 
 /** 联网查一轮并存下来。被别的会话抢先时用它的结果，通知也归它弹。 */
@@ -659,7 +659,7 @@ async function planTask($: EngineInterface, input: Record<string, unknown>): Pro
   const write = (state: State, reply: string | undefined, done: string) => async () => {
     const isAdded = await inTime($, addTask($, d, { doer, topic, state, reply }, await $.clock.now()))
     if (isAdded === 'out') return { error: `这件事已经派给${name}了，收不回来先留着。要停下就撤回那一行`, link: d.url }
-    if (isAdded === 'unsaid') return { done: `表里已经有这件事，用的是原来那一行，没有另加。回复格没有动，还缺：${lack}，没有写进去`, link: d.url }
+    if (isAdded === 'unsaid') return { done: `表里已经有这件事，用的是原来那一行，没有另加。${state === '待补充' ? `还先留着，${name}不会收到` : `已经派给${name}`}。回复格没有动，还缺：${lack}，没有写进去`, link: d.url }
     // 不说清楚，会以为多了一行，把唯一的那件撤回。
     return isAdded ? { done: isAdded === 'same' ? `表里已经有这件事，用的是原来那一行，没有另加。${done.replace(/^加上了，/, '')}` : done, link: d.url } : CHANGED
   }
@@ -739,7 +739,7 @@ async function planPact($: EngineInterface, input: Record<string, unknown>): Pro
         const before = (mine?.kinds ?? []).map(k => ({ id: k.id, name: k.name.text }))
         const after = (card?.kinds ?? []).flatMap(k => before.filter(x => x.name === (k.was || k.name)).map(x => ({ id: x.id, name: k.name })))
         // 没搬成也不要紧，下一轮扫到文档会再对一遍。
-        await followNames($, d.slug, after).catch(() => undefined)
+        await followNames($, d.slug, after, before).catch(() => undefined)
         const kept = card && !(mine && isConfirmed(mine)) ? await inherit($, d.slug, card.kinds.map(k => k.name), after) : ''
         const told = d.isOwner ? '' : `，${owner}会收到`
         if (!talk) return { done: `写上了${told}${kept}`, link: d.url }

@@ -335,16 +335,19 @@ export async function addTask($: EngineInterface, d: Doc, { doer, topic, state, 
     return r.reply.isBlank || (r.reply.isPlain && start !== undefined && r.reply.text.slice(start.length).split('、').every(w => needs.includes(w.trim())))
   }
   // 有人写过话的，去掉“先留着”的开头再派：事情已经派出去了，话一个字不少。
-  // 这次要写的缺什么放在最前，原来的话接在后面。带链接、图片的格子不碰。
+  // 带链接、图片，或分了几段的，改一处会乱：不碰。
+  const isFixed = (r: Row) => !r.reply.isPlain || r.reply.blocks.length > 1
+  // 这次要写的缺什么放在最前，原来的话接在后面。
   const wordsFor = (page: Page, r: Row) => {
     if (isLack(page, r)) return reply ?? AGAIN
-    if (!r.reply.isPlain || isSaid(r)) return undefined
+    if (isFixed(r) || isSaid(r)) return undefined
     const isKept = r.reply.text.startsWith(KEPT)
     const old = isKept ? `缺${r.reply.text.slice(KEPT.length)}` : r.reply.text
     return reply !== undefined ? `${reply}；之前写着：${old}` : isKept && state !== '待补充' ? `之前${old}` : undefined
   }
-  const isSaid = (r: Row) => reply !== undefined && r.reply.text.startsWith(reply)
-  const isAsAsked = (page: Page, r: Row) => (state === '待补充' ? r.state.text === state && (isSaid(r) || !r.reply.isPlain) : r.state.text !== '待补充')
+  // 只是开头一样不算：“缺甲、乙”不等于“缺甲”。
+  const isSaid = (r: Row) => reply !== undefined && r.reply.text.startsWith(reply) && /^($|[；，。])/.test(r.reply.text.slice(reply.length))
+  const isAsAsked = (page: Page, r: Row) => (state === '待补充' ? r.state.text === state && (isSaid(r) || isFixed(r)) : r.state.text !== '待补充')
   let already: Row | undefined
   let isRight = false
   let isUnsaid = false

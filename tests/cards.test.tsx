@@ -328,6 +328,7 @@ for (const [name, was, more, answer, state, reply] of [
   ['someone_wrote_then_sent_anyway', '小王：等一下，在问', TASK, '现在就派', '未送达', '按现有信息派出，还缺：复现步骤；之前写着：小王：等一下，在问'],
   ['someone_wrote_then_kept', '小王：等一下，在问', TASK, '先留着', '待补充', '先留着：缺复现步骤；之前写着：小王：等一下，在问'],
   ['kept_with_words_then_kept_for_another', '先留着：缺版本，小李说周三给', TASK, '先留着', '待补充', '先留着：缺复现步骤；之前写着：缺版本，小李说周三给'],
+  ['kept_again_with_fewer_lacks', '先留着：缺复现步骤、App 版本', TASK, '先留着', '待补充', '先留着：缺复现步骤'],
   ['kept_twice_with_other_lack', '先留着：缺 App 版本', TASK, '先留着', '待补充', '先留着：缺复现步骤'],
 ] as const) test(`av_same_task_again_${name}`, async ($, on) => {
   const d = theirs([pact('@老陈')], { ...row('T1', '@我', '@老陈', '待补充', was), topic: TASK.topic })
@@ -337,6 +338,20 @@ for (const [name, was, more, answer, state, reply] of [
   net.answer = answer
   expect((await call($, 'add_task', more)).done).toContain('没有另加')
   expect(d.rows.map(r => [r.state, r.reply])).toEqual([[state, reply]])
+})
+// 回复格里有链接、分了几段的不去改：别人写的一样不少，也说清派了没有、缺什么没写进去
+for (const [name, xml] of [
+  ['a_link', "<link id='.5' href='https://x/y'><text id='.9'>看这个</text></link>"],
+  ['two_paragraphs', "<text id='.9'>小王：等一下</text></paragraph><paragraph id='.999' h='hx'><text id='.9'>周三给</text>"],
+] as const) for (const [answer, state, told] of [['现在就派', '未送达', '已经派给老陈'], ['先留着', '待补充', '老陈不会收到']] as const) test(`av_same_task_again_leaves_${name}_${state === '未送达' ? 'when_sent' : 'when_kept'}`, async ($, on) => {
+  const d = theirs([pact('@老陈')], { ...row('T1', '@我', '@老陈', '待补充'), topic: TASK.topic, replyXml: xml })
+  const { clock, net } = world(on, [d])
+  await $.session.start(START)
+  await clock.advance(16_000)
+  net.answer = answer
+  const { done } = await call($, 'add_task', TASK)
+  expect([done!.includes(told), done!.includes('没有写进去')]).toEqual([true, true])
+  expect(d.rows.map(r => [r.state, r.replyXml])).toEqual([[state, xml]])
 })
 // 已经派出去的那一行不去改它的回复：没写进去就说没写进去
 test('av_same_task_again_says_when_the_lack_was_not_written', async ($, on) => {
@@ -578,7 +593,7 @@ for (const isSeen of [false, true]) test(`av_lack_checked_when_sent_again_${isSe
   await clock.advance(40_000)
   expect([d.rows[0]!.state, d.rows[0]!.reply, log.notices]).toEqual(['待补充', 'agent：缺复现步骤', []])
 })
-// 刚设好就断网，扫描那一轮没成，联上就改名：也认得是哪一行
+// 刚设好就断网，扫描那一轮没成，这时在网页上改了名：联上后也认得是哪一行
 test('av_kind_setting_follows_a_rename_when_the_round_after_setting_fails', async ($, on) => {
   const d = asked()
   const { clock, log, net } = world(on, [d])
@@ -586,10 +601,25 @@ test('av_kind_setting_follows_a_rename_when_the_round_after_setting_fails', asyn
   await clock.advance(16_000)
   net.isDown = true
   await call($, 'settings', { doc: '协作', kind: '问进度', how: 'me' })
+  kindsOf(d.pacts!.at(-1)!)[0]!.name = '问排期'
+  d.rev += 1
   net.isDown = false
-  await call($, 'write_pact', { doc: '协作', kinds: [{ name: '问排期', was: '问进度', bring: '哪件事' }, { name: '定方案', bring: '需求来源' }] })
   await clock.advance(30_000)
   expect(docsIn(log.stored)['协作']!.kinds).toEqual({ 问排期: { how: 'me' } } as never)
+})
+// 刚沿用完就断网，扫描那一轮没成，联上就改名：沿用的不丢
+test('av_kind_setting_kept_from_before_follows_a_rename_when_no_round_ended', async ($, on) => {
+  const next: FakeDoc = { ...theirs([pact('@老陈')]), slug: '新的', title: '新的' }
+  const { clock, log, net } = world(on, [asked(), next], set({ 问进度: { how: 'me' } }))
+  await $.session.start(START)
+  await clock.advance(30_000)
+  expect((await call($, 'write_pact', { doc: '新的', said: '做开发', duty: '开发', not: '需求（找产品）', kinds: [{ name: '问进度', bring: '哪件事' }] })).done).toContain('沿用')
+  net.isDown = true
+  await clock.advance(16_000)
+  net.isDown = false
+  await call($, 'write_pact', { doc: '新的', kinds: [{ name: '问排期', was: '问进度', bring: '哪件事' }] })
+  await clock.advance(60_000)
+  expect(docsIn(log.stored)['新的']?.kinds).toEqual({ 问排期: { how: 'me' } } as never)
 })
 // 设置被清空过一次，之后给新名字设的不能丢
 test('av_kind_setting_made_after_all_were_cleared_is_kept', async ($, on) => {
