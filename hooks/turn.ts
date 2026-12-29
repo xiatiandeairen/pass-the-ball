@@ -3,7 +3,7 @@
 import type { Item } from '../types'
 import { cardText, cellAt, spotText, termsOf, type Spot, type Terms } from './card'
 import { AGAIN, BY_AGENT, CONFIRMED, IN_PERSON, KEPT, STATES, isSpare, type Cell, type Pact, type Page, type Row, type State } from './table'
-import { tidyOf, topOf } from './tidy'
+import { heldIn, tidyOf, topOf } from './tidy'
 import { cut, faultIn, quoted } from './words'
 
 type Said = { id: string; seq: number; at: number; by?: string; name: string; text: string; isSelf: boolean }
@@ -72,8 +72,8 @@ export type Doc = {
   seen: Record<string, Seen>
   /** 事项表用过的最大编号，行删了也记着。 */
   top?: number
-  /** 每一行第一次见到的时间，编号撞了看谁先来。 */
-  born?: Record<string, number>
+  /** 每个编号是哪件事，撞了号看是谁的。 */
+  held?: Record<string, string>
   /** 哪一刻起没再变过，停下来才整理。 */
   stillAt?: number
   /** 整理过、没整理成的那一版，变了再试。 */
@@ -118,7 +118,7 @@ const faultOf = (r: Row): string | undefined => {
 }
 
 const threadKey = (t: Thread) => `${t.id}/${t.last.seq}`
-const label = (no: string, topic: string) => no || cut(topic, 16)
+export const label = (no: string, topic: string) => no || cut(topic, 16)
 const isDispatched = (r: Row) => Boolean(r.state.text) && !isSpare(r) && !faultOf(r)
 export const isMineRow = (r: Row) => isDispatched(r) && r.who.mentions[0]?.isSelf === true
 /** 这件事是谁派的，补充、确认、撤回都归他。没写的算文档主人派的。手打的名字找不到人：派给文档主人的不能算他自己派的，其余的由文档主人代管。 */
@@ -243,12 +243,12 @@ export const applyPage = (d: Doc, page: Page, now: number): Doc => {
   const seen: Doc['seen'] = {}
   const matched = new Set<string>()
   let gone = d.gone
-  // 先按行 id 认。这一行已经改成别的事、原来那件事在另一个新行上，说明是复制后改了原来那行：跟着事走，不跟着行走。
-  const isReused = (id: string, s: Seen) => rows.some(x => x.id === id && !isSameItem(s, x)) && rows.some(x => !d.seen[x.id] && isSameItem(s, x) && x.topic.text === s.topic)
+  // 先按行 id 认。这一行已经改成别的事（换了编号或事项）、原来那件事在另一个新行上，说明是复制后改了原来那行：跟着事走，不跟着行走。
+  const isReused = (id: string, s: Seen) => rows.some(x => x.id === id && (!isSameItem(s, x) || x.topic.text !== s.topic)) && rows.some(x => !d.seen[x.id] && isSameItem(s, x) && x.topic.text === s.topic)
   const recall = (r: Row): [string, Seen] | [] => {
     const own = d.seen[r.id]
     if (own && !isReused(r.id, own)) return [r.id, own]
-    return Object.entries(d.seen).find(([id, s]) => isSameItem(s, r) && !matched.has(id) && (isReused(id, s) || !rows.some(x => x.id === id))) ?? []
+    return Object.entries(d.seen).find(([id, s]) => isSameItem(s, r) && !matched.has(id) && (isReused(id, s) ? s.topic === r.topic.text : !rows.some(x => x.id === id))) ?? []
   }
   for (const [i, r] of rows.entries()) {
     const [oldId, old] = recall(r)
@@ -272,7 +272,8 @@ export const applyPage = (d: Doc, page: Page, now: number): Doc => {
     const isHandedOver = isMine && (state === '在办' || state === '待确认') && Boolean(old && (!old.isMine || (isSame && old.isHandedOver)))
     const used = old?.reasons ?? []
     const fresh = isSentBack && !isSame ? d.threads.filter(t => r.threads.includes(t.id) && !t.isResolved && !t.last.isSelf && !used.includes(threadKey(t)) && (asker.isTyped || (t.last.by !== undefined && t.last.by === asker.id))).sort((a, b) => b.last.seq - a.last.seq)[0] : undefined
-    const uid = old?.uid ?? r.id
+    // 原来那件事换到别的行上去了：这一行是新的一件，不能还用那件的 uid。
+    const uid = old?.uid ?? (d.seen[r.id] ? `${r.id}+${now}` : r.id)
     // 派的人自己先留着的，没退回过：派过来时照样查缺。
     const isKept = isMine && state === '待补充' && (isSame ? old.isKept === true : r.reply.text.startsWith(KEPT))
     seen[r.id] = {
@@ -294,8 +295,7 @@ export const applyPage = (d: Doc, page: Page, now: number): Doc => {
     if (page.isPartial) seen[id] = old
     else if (OPEN.includes(old.state)) seen[id] = { ...old, missingAt: old.missingAt ?? now }
   }
-  const born = Object.fromEntries(rows.map(r => [r.id, d.born?.[r.id] ?? now]))
-  return { ...base, rows, isTableLost: false, seen, gone, born, top: topOf(rows, d.top) }
+  return { ...base, rows, isTableLost: false, seen, gone, held: heldIn(rows, d.held), top: topOf(rows, d.top) }
 }
 
 /** 找不到的行等够了时间还没回来，才算删了。文档没变化时也要看，所以单独一步。 */
@@ -375,8 +375,10 @@ export const itemsOf = (d: Doc): Item[] => {
   if (d.isOwner && d.hasOldPact) item('old', 'pact', '', '', place, '约定还是以前的一张表，已经不起作用。要换成两张：一张写谁负责、不负责什么，一张写什么事来找、要带什么', 0)
   // 整理得好的不用说，过一会儿就好了。
   // 上一版存下的行没有编号那一格，等重读。
-  const tidy = d.isOwner && d.rows.every(r => r.mark) ? tidyOf(d.rows, d.top ?? 0, d.born ?? {}) : undefined
-  for (const r of tidy?.stuck ?? []) if (d.seen[r.id]) item('bad', `${r.id}/same`, r.id, '', `${place}第 ${r.line} 行`, `编号 ${r.no} 和别的行一样，分不清哪件先来，或上面挂着评论，改一个就好`, 0)
+  const tidy = d.isOwner && d.rows.every(r => r.mark) ? tidyOf(d.rows, d.top ?? 0, d.held ?? {}) : undefined
+  for (const { row: r, why } of tidy?.stuck ?? []) {
+    if (d.seen[r.id]) item('bad', `${r.id}/${why}`, r.id, '', `${place}第 ${r.line} 行`, why === 'same' ? `编号 ${r.no} 和别的行一样，分不清是哪件的，改一个就好` : `编号${r.no ? ` ${r.no} 要换一个` : '还空着'}，上面挂着评论，插件不敢动，直接在文档里改就好`, 0)
+  }
   for (const r of d.rows) {
     const fault = faultOf(r)
     if (fault) {

@@ -5,6 +5,7 @@ tests:
 - av_clash_must_be_compared_first
 - av_clash_nothing_to_compare
 - av_clash_is_shown_and_sent_after_i_press
+- av_clash_comment_is_sent_on_second_try
 - av_clash_declined_writes_nothing
 - av_clash_refused_unknown_person
 - av_clash_refused_unknown_type

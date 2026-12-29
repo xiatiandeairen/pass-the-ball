@@ -55,7 +55,7 @@ export const START = { cwd: '/', surface: 'terminal', isInteractive: true } as c
 
 const STATES = ['未送达', '待补充', '待处理', '在办', '待确认', '已完成', '已撤回']
 /** 一行：谁办写 '@我'、'@小王' 是真的 @，其余是手打的字。by 是谁派的；整份文档都没写就没有这一列。 */
-export type FakeRow = { no: string; topic: string; by?: string; who: string; state: string; reply?: string; time?: string; isTyped?: boolean; id?: number; /** 回复格里没有文字的内容，比如图片。 */ replyXml?: string }
+export type FakeRow = { /** 大家自己加的那一列。 */ extra?: string; no: string; topic: string; by?: string; who: string; state: string; reply?: string; time?: string; isTyped?: boolean; id?: number; /** 回复格里没有文字的内容，比如图片。 */ replyXml?: string }
 export type FakeKind = { name: string; bring: string; id?: number }
 /** 一个人的约定。needs 是只有一类事“修 bug”时的简写。 */
 export type FakePact = { who: string; duty: string; not?: string; needs?: string; kinds?: FakeKind[]; confirm: string; id?: number }
@@ -66,7 +66,7 @@ export const kindsOf = (p: FakePact): FakeKind[] => {
 }
 const CONFIRMS = ['未确认', '已确认']
 type Comment = { id: string; /** 事项的编号，或约定里那个人；挂在事情表上写“那个人/哪类事”。 */ row?: string; root?: string; name: string; isSelf: boolean; body: string; seq: number; /** 什么时候写的，不写就是刚开始那一刻。 */ at?: number; isDeleted?: boolean }
-export type FakeDoc = { /** 标题下面那行里的 @，不写就是老陈。 */ byline?: string; /** 正文里的一段话。 */ body?: string; /** 正文后面的原始内容：分节、建议，照抄真文档返回的样子。 */ xml?: string; slug: string; title: string; isMine: boolean; rev: number; rows: FakeRow[]; comments: Comment[]; hasTable: boolean; heads?: string[]; isLocked?: boolean; /** 不能评论。 */ isMuted?: boolean; isBroken?: boolean; isLong?: boolean; isUnlisted?: boolean; cap?: number; second?: FakeRow[]; pacts?: FakePact[]; /** 约定还是以前的一张表。 */ hasOldPact?: boolean; /** 约定表下面的几条维护要求。 */ rules?: string[] }
+export type FakeDoc = { /** 大家自己加的一列叫什么。 */ extraHead?: string; /** 标题下面那行里的 @，不写就是老陈。 */ byline?: string; /** 正文里的一段话。 */ body?: string; /** 正文后面的原始内容：分节、建议，照抄真文档返回的样子。 */ xml?: string; slug: string; title: string; isMine: boolean; rev: number; rows: FakeRow[]; comments: Comment[]; hasTable: boolean; heads?: string[]; isLocked?: boolean; /** 不能评论。 */ isMuted?: boolean; isBroken?: boolean; isLong?: boolean; isUnlisted?: boolean; cap?: number; second?: FakeRow[]; pacts?: FakePact[]; /** 约定还是以前的一张表。 */ hasOldPact?: boolean; /** 约定表下面的几条维护要求。 */ rules?: string[] }
 let nextId = 2
 
 export const doc = (slug: string, isMine: boolean, rows: FakeRow[], hasTable = true): FakeDoc => ({ slug, title: slug, isMine, rev: 1, rows, comments: [], hasTable })
@@ -113,11 +113,11 @@ const kindXml = (d: FakeDoc) => {
 
 export const xmlOf = (d: FakeDoc) => {
   const hasBy = d.rows.some(r => r.by !== undefined)
-  const head = withExtra((d.heads ?? ['编号', '事项', '谁办', '状态', '回复', '最近更新']).map((h, c) => cell(1, c, words(h))), 2, hasBy ? cell(1, 6, words('谁派的')) : undefined).join('')
+  const head = withExtra((d.heads ?? ['编号', '事项', '谁办', '状态', '回复', '最近更新']).map((h, c) => cell(1, c, words(h))), 2, hasBy ? cell(1, 6, words('谁派的')) : undefined).join('') + (d.extraHead ? cell(1, 7, words(d.extraHead)) : '')
   const bodyOf = (rows: FakeRow[]) => rows.map(r => {
     // 行 id 跟着行走，和真文档一样；换掉 id 就是在网页里剪切粘贴过。
     const n = (r.id ??= nextId++)
-    return `<row id='.${n}00' h='x'>${withExtra([marksOn(d, r.no) + words(r.no), words(r.topic), who(r.who), stateOf(r), r.replyXml ?? words(r.reply ?? ''), timeOf(r)].map((x, c) => cell(n, c, x)), 2, hasBy ? cell(n, 6, who(r.by ?? '')) : undefined).join('')}</row>`
+    return `<row id='.${n}00' h='x'>${withExtra([marksOn(d, r.no) + words(r.no), words(r.topic), who(r.who), stateOf(r), r.replyXml ?? words(r.reply ?? ''), timeOf(r)].map((x, c) => cell(n, c, x)), 2, hasBy ? cell(n, 6, who(r.by ?? '')) : undefined).join('')}${d.extraHead ? cell(n, 7, words(r.extra ?? '')) : ''}</row>`
   }).join('')
   return `<doc node='n-${d.slug}' rev='${d.rev}'><paragraph id='s1.0' heading='1'>${words(d.title)}</paragraph><paragraph id='.13'>${d.byline ?? "<mention id='.18' user='o' name='老陈'/>"}</paragraph>${d.body ? `<paragraph id='.19'>${words(d.body)}</paragraph>` : ''}${d.hasTable ? `<table id='.69' h='t'><row id='.100' h='x'>${head}</row>${bodyOf(d.rows)}</table>` : ''}${d.second ? `<table id='.70' h='t'><row id='.101' h='x'>${head}</row>${bodyOf(d.second)}</table>` : ''}${pactXml(d)}${kindXml(d)}<table id='.500'><row id='.501'><cell id='.502'><paragraph id='.503'>${words('别的表')}</paragraph></cell></row></table>${d.xml ?? ''}</doc>`
 }

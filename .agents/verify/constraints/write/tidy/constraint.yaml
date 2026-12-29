@@ -1,4 +1,4 @@
-constraint: 事项表写了内容才算事项、才有编号：空行不占号，新加的接着用过的最大号，删掉的号不再用。被手改过、约 30 秒没人再动后，文档主人的插件不弹框地整理：漏写和写得不对的编号补成 T 编号，撞号的由后加的换新号，多余的空行去掉、表尾留一行没编号的；没填完的、办完的、复制来当模板的不动；分不清先后或挂着评论的不动，告诉文档主人；有人正在改、表读不全、不是文档主人的，不整理；改不了也不反复试
+constraint: 事项表写了内容才算事项、才有编号：除了编号和状态每一格都空着的是空行，不占号；新加的接着用过的最大号，删掉的号不再用。被手改过、约 30 秒没人再动后，文档主人的插件不弹框地整理：漏写的、写成 1 或 T3a 的补成 T 编号，同一张表里撞号的由后来的那件换新号，多余的空行去掉、表尾留一行没编号的；没填完的、办完的、复制来当模板的、写着别处单号的不动，写了字的行一行都不删；分不清是哪件的号、或要改的编号上挂着评论的不动，告诉文档主人；换了编号，提醒还跟着原来那件事；有人正在改、表读不全、不是文档主人的，不整理；改不了也不反复试
 why: 编号是大家说事、回评论时认事情的依据，重复或跳号会说错事；整理时改错一行，别人写的内容就丢了
 type: test
 tests:
@@ -13,6 +13,7 @@ tests:
 - av_number_new_task_numbers_typed_by_hand
 - av_number_new_task_no_blank_at_all
 - av_number_commented_blank_is_kept
+- av_number_row_with_words_in_an_extra_column_is_kept
 - av_number_of_a_deleted_row_is_not_used_again
 - av_tidy_blank_loses_its_number
 - av_tidy_only_one_blank_is_left
@@ -25,10 +26,18 @@ tests:
 - av_tidy_leaves_alone_blank_being_filled
 - av_tidy_leaves_alone_finished_ones
 - av_tidy_leaves_alone_copied_as_a_template
+- av_tidy_leaves_alone_title_row_between_groups
+- av_tidy_leaves_alone_ticket_numbers
 - av_tidy_same_number_later_one_moves
 - av_tidy_same_number_unclear_tells_doc_owner
 - av_tidy_same_number_unclear_is_quiet_for_others
 - av_tidy_same_number_with_comment_is_told
+- av_tidy_leaves_alone_commented_number
+- av_tidy_template_gets_a_number_once_changed
+- av_tidy_template_without_number_same_person
+- av_tidy_template_without_number_two_people
+- av_tidy_number_stays_with_the_item
+- av_tidy_two_tables_with_their_own_numbers
 - av_tidy_waits_until_typing_stops
 - av_tidy_not_when_not_the_owner
 - av_tidy_not_when_partly_read

@@ -5,7 +5,7 @@ import { comment, doc, edit, type FakeDoc, type FakePact, type FakeRow, lines, S
 
 const call = async ($: Engine, name: string, input: Record<string, unknown> = {}) => JSON.parse(((await $.tool.call({ tool: `mcp__pass-the-ball__${name}`, ...input } as never)) as unknown as { result: string }).result) as Record<string, unknown>
 const row = (no: string, more: Partial<FakeRow> = {}): FakeRow => ({ no, topic: `事项${no}`, by: '@小李', who: '@老陈', state: '在办', reply: '', ...more })
-const spare = (no = '', more: Partial<FakeRow> = {}): FakeRow => ({ no, topic: '', by: '', who: '', state: '', ...more })
+const spare = (no = '', more: Partial<FakeRow> = {}): FakeRow => ({ no, topic: '', by: '', who: '', state: '', time: ' ', ...more })
 const BYLINE = "<mention id='.18' user='我' name='我' self='true'/>"
 const mine = (...rows: FakeRow[]): FakeDoc => ({ ...doc('协作', true, rows), byline: BYLINE })
 const theirs = (...rows: FakeRow[]): FakeDoc => doc('协作', false, rows)
@@ -39,6 +39,14 @@ test('av_number_commented_blank_is_kept', async ($, on) => {
   await open($, clock)
   await call($, 'add_task', { doc: '协作', topic: '新的' })
   expect(table(d)).toEqual(['T1|', 'T2|新的'])
+})
+// U1.2 只在自己加的列里写了字，也算有内容：派事时不删它
+test('av_number_row_with_words_in_an_extra_column_is_kept', async ($, on) => {
+  const d = { ...theirs(spare('T1', { extra: '等排期' })), extraHead: '备注' }
+  const { clock } = world(on, [d])
+  await open($, clock)
+  await call($, 'add_task', { doc: '协作', topic: '新的' })
+  expect(d.rows.some(r => r.extra === '等排期')).toBe(true)
 })
 // U4 最大号的行被删了：号不再用
 test('av_number_of_a_deleted_row_is_not_used_again', async ($, on) => {
@@ -78,6 +86,8 @@ for (const [name, rows] of [
   ['blank_being_filled', [row('T1'), spare('', { state: '未送达' })]],
   ['finished_ones', [row('', { topic: '早办完的', state: '已完成' }), row('7', { state: '已撤回' })]],
   ['copied_as_a_template', [row('T1'), row('T1')]],
+  ['title_row_between_groups', [row('T1'), spare('二期（1 月做）'), spare()]],
+  ['ticket_numbers', [row('BUG-5021'), row('50213')]],
 ] as const) test(`av_tidy_leaves_alone_${name}`, async ($, on) => {
   const d = mine(...rows.map(r => ({ ...r })))
   const { clock, log } = world(on, [d])
@@ -93,7 +103,10 @@ test('av_tidy_same_number_later_one_moves', async ($, on) => {
   await clock.advance(40_000)
   d.rows.unshift(row('T2', { topic: '后来的', who: '@我', state: '待处理' }))
   d.rev += 1
-  await clock.advance(80_000)
+  // 过一会儿自己会换好，不先报错。
+  await clock.advance(16_000)
+  expect((await lines($)).filter(l => l.startsWith('出错'))).toEqual([])
+  await clock.advance(64_000)
   expect(table(d)).toEqual(['T3|后来的', 'T1|事项T1', 'T2|事项T2'])
   expect((await lines($)).join()).toContain('T3')
 })
@@ -117,6 +130,74 @@ test('av_tidy_same_number_with_comment_is_told', async ($, on) => {
   await clock.advance(3 * 60_000)
   expect([table(d), log.writes]).toEqual([['T1|事项T1', 'T1|后来的'], 0])
   expect((await lines($)).filter(l => l.includes('编号')).length).toBe(1)
+})
+// U3.2 编号写错的那行挂着评论：改了评论就没地方挂，不动，告诉文档主人
+test('av_tidy_leaves_alone_commented_number', async ($, on) => {
+  const d = mine(row('7'))
+  comment(d, '7', '小李', '看一下')
+  const { clock, log } = world(on, [d])
+  await open($, clock)
+  await clock.advance(3 * 60_000)
+  expect([table(d), log.tries]).toEqual([['7|事项7'], 0])
+  expect((await lines($)).filter(l => l.startsWith('出错') && l.includes('评论')).length).toBe(1)
+})
+// U3.3 后来复制了一行当模板、还没改：不给它编号；改成别的事了才换
+test('av_tidy_template_gets_a_number_once_changed', async ($, on) => {
+  const d = mine(row('T1'))
+  const { clock, log } = world(on, [d])
+  await open($, clock)
+  await clock.advance(40_000)
+  d.rows.push(row('T1'))
+  d.rev += 1
+  await clock.advance(2 * 60_000)
+  expect([table(d), log.tries]).toEqual([['T1|事项T1', 'T1|事项T1'], 0])
+  d.rows[1]!.topic = '另一件'
+  d.rev += 1
+  await clock.advance(80_000)
+  expect(table(d)).toEqual(['T1|事项T1', 'T2|另一件'])
+})
+// U3.4 没编号的也一样：同一件事、同一个人的两行，只给一行编号；派给两个人的是两件
+for (const [name, second, want] of [
+  ['same_person', '@老陈', ['T1|同一件', '|同一件']],
+  ['two_people', '@小王', ['T1|同一件', 'T2|同一件']],
+] as const) test(`av_tidy_template_without_number_${name}`, async ($, on) => {
+  const d = mine(row('', { topic: '同一件' }), row('', { topic: '同一件', who: second }))
+  const { clock } = world(on, [d])
+  await open($, clock)
+  await clock.advance(3 * 60_000)
+  expect(table(d).slice(0, 2)).toEqual([...want])
+})
+// U3.5 把原来那件复制到下面、再把上面那行改成新事：编号和提醒都跟着原来那件走
+test('av_tidy_number_stays_with_the_item', async ($, on) => {
+  const d = mine(row('T2', { topic: '修白屏', who: '@我', state: '待处理' }))
+  const { clock, log } = world(on, [d])
+  await open($, clock)
+  await clock.advance(40_000)
+  const { length } = log.notices
+  d.rows.push(row('T2', { topic: '修白屏', who: '@我', state: '待处理' }))
+  d.rev += 1
+  await clock.advance(12_000)
+  d.rows[0]!.topic = '新的事'
+  d.rev += 1
+  // 新的那件当场就提醒，不等换编号。
+  await clock.advance(16_000)
+  expect(log.notices.length - length).toBe(1)
+  await clock.advance(64_000)
+  expect(table(d)).toEqual(['T3|新的事', 'T2|修白屏'])
+  // 换完编号不再弹；两件各记各的。
+  expect(log.notices.length - length).toBe(1)
+  const { items } = (await call($, 'list')) as unknown as { items: { key: string; text: string }[] }
+  const uidOf = (key: string) => key.split('/')[1]
+  const [white, fresh] = ['修白屏', '新的事'].map(x => items.filter(i => i.text.includes(x)))
+  expect([white!.length, fresh!.length, uidOf(white![0]!.key) === uidOf(fresh![0]!.key)]).toEqual([1, 1, false])
+})
+// U3.6 两张各编各的老表：不算撞号，不报错也不改
+test('av_tidy_two_tables_with_their_own_numbers', async ($, on) => {
+  const d = { ...mine(row('T1')), second: [row('T1', { topic: '另一张表的' })] }
+  const { clock, log } = world(on, [d])
+  await open($, clock)
+  await clock.advance(3 * 60_000)
+  expect([(await lines($)).filter(l => l.startsWith('出错')), log.tries]).toEqual([[], 0])
 })
 // U5 有人正在改、不是文档主人、表读不全、我说过不看：不整理
 test('av_tidy_waits_until_typing_stops', async ($, on) => {
@@ -205,6 +286,18 @@ test('av_clash_is_shown_and_sent_after_i_press', async ($, on) => {
   expect(d.pacts!.find(p => p.who === '@我')).toMatchObject({ duty: '出稿、设计走查', confirm: '已确认' })
   expect(d.pacts![0]!.duty).toBe('iOS 开发、设计走查')
   expect(d.comments.map(c => c.body)).toEqual([expect.stringContaining('想商量：“负责”从“iOS 开发、设计走查”改成“iOS 开发”。原因：')])
+})
+// U8.4 自己的写上了、评论没发出去：原样再交一次就补发，不会写重
+test('av_clash_comment_is_sent_on_second_try', async ($, on) => {
+  const d = shared()
+  const { clock, log } = world(on, [d])
+  await open($, clock)
+  d.isMuted = true
+  expect((await call($, 'write_pact', { doc: '协作', ...CARD, clashes: [OVERLAP] })).error).toContain('再交一次')
+  d.isMuted = false
+  const { writes } = log
+  for (const _ of [1, 2]) await call($, 'write_pact', { doc: '协作', ...CARD, clashes: [OVERLAP] })
+  expect([d.comments.length, log.writes]).toEqual([1, writes])
 })
 // U8.1 没点头：自己的没写，评论也没发
 test('av_clash_declined_writes_nothing', async ($, on) => {

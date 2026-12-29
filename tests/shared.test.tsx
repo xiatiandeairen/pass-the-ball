@@ -323,7 +323,7 @@ const ADD_DIALOG = { text: '加到老陈的《协作》，派给老陈？\n\n事
 
 // U45、U53 先弹确认框给我看全文，我点了“加上”才写；写在没完成的后面，编号接着最大的排；提醒行上不出现
 test('av_add_task_written_only_after_i_press', async ($, on) => {
-  const d = theirs({ ...row('T1', '', '', ''), topic: '' }, row('T4', '@小李', '@老陈', '在办'), row('T2', '@小李', '@老陈', '已完成'))
+  const d = theirs({ ...row('T1', '', '', ''), topic: '', time: ' ' }, row('T4', '@小李', '@老陈', '在办'), row('T2', '@小李', '@老陈', '已完成'))
   const { clock, log, net } = world(on, [d])
   await $.session.start(START)
   await clock.advance(16_000)

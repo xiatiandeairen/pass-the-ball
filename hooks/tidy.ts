@@ -6,8 +6,24 @@ const isOver = (r: Row) => r.state.text === '已完成' || r.state.text === '已
 const isFilled = (r: Row) => !r.topic.isBlank && r.who.mentions.length > 0
 /** 编号里的数，不是 T1 这种写法就是 0。 */
 const numberOf = (no: string) => Number(/^T(\d+)$/i.exec(no)?.[1] ?? 0)
-/** 手写的 1、2。 */
-const digitsOf = (no: string) => (/^\d{1,6}$/.test(no) ? Number(no) : 0)
+/** 手写的 1、2。再长的多半是别处的单号。 */
+const digitsOf = (no: string) => (/^\d{1,3}$/.test(no) ? Number(no) : 0)
+/** 该有 T 编号却没写对的：空着、1、T3a。写成别的（比如别处的单号）是有意的，换掉就丢了。 */
+const isMisnumbered = (no: string) => /^(\d{1,3}|T?\d{1,3}[a-z])?$/i.test(no)
+/** 是不是同一件事：事项和办的人都一样，多半是复制来当模板、还没改。派给两个人的是两件。 */
+const keyOf = (r: Row) => `${r.topic.text}|${r.who.mentions[0]?.id ?? r.who.text}`
+/** 同一张表里编号相同的行。两张表各编各的，不算撞号。 */
+const groupsOf = (rows: Row[]) => {
+  const groups = new Map<string, Row[]>()
+  for (const r of rows) if (!isSpare(r) && numberOf(r.no)) groups.set(`${r.table}#${numberOf(r.no)}`, [...(groups.get(`${r.table}#${numberOf(r.no)}`) ?? []), r])
+  return groups
+}
+/** 每个编号现在是哪件事。撞了号的，还算撞之前的那件。 */
+export const heldIn = (rows: Row[], old: Record<string, string> = {}) =>
+  Object.fromEntries([...groupsOf(rows)].flatMap(([at, same]) => {
+    const key = new Set(same.map(keyOf)).size === 1 ? keyOf(same[0]!) : old[at]
+    return key === undefined ? [] : [[at, key]]
+  }))
 
 /** 用过的最大编号。空行不占号；old 是以前见过的，行删了号也不再用。 */
 export const topOf = (rows: Row[], old = 0) => Math.max(old, ...rows.filter(r => !isSpare(r)).map(r => numberOf(r.no)))
@@ -28,35 +44,37 @@ export type Tidy = {
   numbers: { row: Row; no: string }[]
   /** 每张表去掉哪几行空的，要不要在表尾补一行。 */
   spares: { table: string; extra: Row[]; needsOne: boolean }[]
-  /** 编号和别的行一样，又不敢替人定的。 */
-  stuck: Row[]
+  /** 不敢替人定的：撞了号又分不清是谁的，或要改的编号上挂着评论。 */
+  stuck: { row: Row; why: 'same' | 'comment' }[]
 }
 
-/** 该怎么整理。top 是用过的最大编号，born 是每一行第一次见到的时间：编号撞了，后来的换。 */
-export const tidyOf = (rows: Row[], top: number, born: Record<string, number>): Tidy => {
+/** 该怎么整理。top 是用过的最大编号，held 是每个编号原来是哪件事：撞了号，后来的换。 */
+export const tidyOf = (rows: Row[], top: number, held: Record<string, string>): Tidy => {
   const real = rows.filter(r => !isSpare(r))
+  const isWanted = (r: Row) => isFilled(r) && !isOver(r)
   // 评论挂在编号上，改了就没地方挂。
-  const canChange = (r: Row) => isFilled(r) && !isOver(r) && r.threads.length === 0 && r.mark.blocks.length === 1 && (r.mark.isBlank || r.mark.isPlain)
+  const canChange = (r: Row) => r.threads.length === 0 && r.mark.blocks.length === 1 && (r.mark.isBlank || r.mark.isPlain)
   const taken = new Set(real.map(r => numberOf(r.no)).filter(Boolean))
   const numbers: Tidy['numbers'] = []
-  const stuck: Row[] = []
+  const stuck: Tidy['stuck'] = []
   const later: Row[] = []
-  for (const r of real) {
-    if (numberOf(r.no) || !canChange(r)) continue
+  for (const [i, r] of real.entries()) {
+    if (numberOf(r.no) || !isMisnumbered(r.no) || !isWanted(r)) continue
+    if (real.some((x, n) => x !== r && x.table === r.table && !isOver(x) && keyOf(x) === keyOf(r) && (numberOf(x.no) > 0 || n < i))) continue
     const n = digitsOf(r.no)
-    if (n > top && !taken.has(n)) {
+    if (!canChange(r)) stuck.push({ row: r, why: 'comment' })
+    else if (n > top && !taken.has(n)) {
       taken.add(n)
       numbers.push({ row: r, no: `T${n}` })
     } else later.push(r)
   }
-  for (const n of new Set(real.map(r => numberOf(r.no)).filter(Boolean))) {
-    const same = real.filter(r => numberOf(r.no) === n)
-    if (same.length === 1) continue
-    const at = (r: Row) => born[r.id] ?? Infinity
-    const first = same.reduce((a, b) => (at(b) < at(a) ? b : a))
-    // 事项也一样的，多半是复制来当模板、还没改。
-    const others = same.filter(r => r !== first && r.topic.text !== first.topic.text)
-    for (const r of others) (at(r) > at(first) && canChange(r) ? later : stuck).push(r)
+  for (const [at, same] of groupsOf(rows)) {
+    if (new Set(same.map(keyOf)).size === 1) continue
+    const isKnown = same.some(r => keyOf(r) === held[at])
+    const others = same.filter(r => isWanted(r) && keyOf(r) !== held[at])
+    // 分不清的，一个编号只说一次。
+    if (!isKnown) stuck.push(...others.slice(-1).map(row => ({ row, why: 'same' as const })))
+    else for (const r of others) canChange(r) ? later.push(r) : stuck.push({ row: r, why: 'comment' })
   }
   let next = Math.max(top, ...taken)
   for (const r of later) numbers.push({ row: r, no: `T${++next}` })

@@ -1,4 +1,4 @@
-// 把文档工具返回的 XML 读成事项表、约定表、每一节的负责人和还没处理的建议。只认表头齐全的表。
+// 把文档工具返回的 XML 读成事项表、约定表和还没处理的建议。只认表头齐全的表。
 
 export const STATES = ['未送达', '待补充', '待处理', '在办', '待确认', '已完成', '已撤回'] as const
 export type State = (typeof STATES)[number]
@@ -36,6 +36,8 @@ export type Row = {
   no: string
   /** 编号那一格，要改编号时用。 */
   mark: Cell
+  /** 除了编号和状态，每一格都空着。 */
+  isEmpty: boolean
   topic: Cell
   /** 谁派的。 */
   by: Cell
@@ -46,8 +48,8 @@ export type Row = {
   /** 挂在这一行上的评论串。 */
   threads: string[]
 }
-/** 留给人手填的空行：事项、谁派的、谁办、回复都空着，也没人在上面评论过。只写了编号或状态，不算事项。 */
-export const isSpare = (r: Row) => [r.topic, r.by, r.who, r.reply].every(c => c.isBlank) && r.threads.length === 0
+/** 留给人手填的空行：除了编号和状态，每一格都空着，包括大家自己加的列；也没人在上面评论过。编号格里写了别的话，就是有内容。 */
+export const isSpare = (r: Row) => r.isEmpty === true && r.threads.length === 0
 /** 事情表里的一行：来找这个人的一类事，和要带什么。 */
 export type Kind = { id: string; h: string; table: string; who: Cell; name: Cell; bring: Cell; threads: string[] }
 /** 一个人的约定：职责表里他那一行，加上事情表里他的几行。 */
@@ -245,7 +247,8 @@ export const readPage = (xml: string, sinceRev?: number): Page => {
       const cells = all(r, 'cell')
       const [no, topic, who, state, reply, time] = at.map(n => cellOf(cells[n]))
       if (!no || !topic || !who || !state || !reply || !time) return []
-      return [{ id: r.attrs.id ?? '', h: r.attrs.h ?? '', table: table.attrs.id ?? '', line: i + 1, no: no.text, mark: no, topic, by: cellOf(cells[names.indexOf(BY_HEADER)]), who, state, reply, time, threads: all(r, 'comment').flatMap(c => c.attrs.id ?? []) }]
+      const isEmpty = cells.every((c, n) => n === at[0] || n === at[3] || isBlank(c)) && /^(T?\d+[a-z]?)?$/i.test(no.text)
+      return [{ id: r.attrs.id ?? '', h: r.attrs.h ?? '', isEmpty, table: table.attrs.id ?? '', line: i + 1, no: no.text, mark: no, topic, by: cellOf(cells[names.indexOf(BY_HEADER)]), who, state, reply, time, threads: all(r, 'comment').flatMap(c => c.attrs.id ?? []) }]
     })
   })
   const pactAt = blocks.findLastIndex(b => b.tag === 'table' && [pactTables[0]?.id, kindTables[0]?.id].includes(b.attrs.id))
