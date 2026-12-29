@@ -648,12 +648,13 @@ async function planTask($: EngineInterface, input: Record<string, unknown>): Pro
   if (kinds.length > 0 && lineOf(input.kind) && !kind) return `${name}的约定里只有这几类事：${names}。都不像就给空字符串`
   const missing = (Array.isArray(input.missing) ? input.missing : []).map(lineOf).filter(Boolean)
   const strange = missing.find(w => !kind?.bring.includes(w))
-  if (strange) return kind ? `missing 要逐字照抄“${kind.name}”要带的：${kind.bring}。里面没有“${strange}”` : 'missing 只能写某一类事要带的，先写对 kind'
+  if (strange) return kind ? `missing 要逐字照抄“${kind.name}”要带的：${kind.bring}。里面没有“${strange}”` : kinds.length > 0 ? 'missing 只能写某一类事要带的，先写对 kind' : `${name}这里没有要核对的（没确认约定、没写几类事，或就是用户自己），不查缺：去掉 missing 再交`
   const place = d.isOwner ? `《${d.title}》` : `${nameOf(d)}的《${d.title}》`
   const write = (state: State, reply: string | undefined, done: string) => async () => {
     const isAdded = await inTime($, addTask($, d, { doer, topic, state, reply }, await $.clock.now()))
     if (isAdded === 'out') return { error: `这件事已经派给${name}了，收不回来先留着。要停下就撤回那一行`, link: d.url }
-    return isAdded ? { done, link: d.url } : CHANGED
+    // 不说清楚，会以为多了一行，把唯一的那件撤回。
+    return isAdded ? { done: isAdded === 'same' ? `表里已经有这件事，用的是原来那一行，没有另加。${done.replace(/^加上了，/, '')}` : done, link: d.url } : CHANGED
   }
   const lack = missing.join('、')
   const text = [`加到${place}，派给${name}？`, `事项：${topic}${kind ? `\n哪类事：${kind.name}（要带：${kind.bring}）` : ''}`]

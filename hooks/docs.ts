@@ -323,8 +323,8 @@ export async function lookForTask($: EngineInterface, d: Doc, who: string): Prom
   return { doer: { id, name }, pact: pacts.find(p => p.who.mentions[0]?.id === id) }
 }
 
-/** 加一件事，写在没完成的后面、办完的前面。同事的文档换了主人就不写。同一件已经在表里、还没办完的，不另加一行：还停在“待补充”的改成这次要的样子；对方已经收到了、这次却要先留着，返回 'out'。 */
-export async function addTask($: EngineInterface, d: Doc, { doer, topic, state, reply }: { doer: Person; topic: string; state: State; reply?: string }, now: number): Promise<boolean | 'out'> {
+/** 加一件事，写在没完成的后面、办完的前面。同事的文档换了主人就不写。同一件已经在表里、还没办完的，不另加一行：还停在“待补充”的改成这次要的样子；对方已经收到了、这次却要先留着，返回 'out'；用的是原来那一行，返回 'same'。 */
+export async function addTask($: EngineInterface, d: Doc, { doer, topic, state, reply }: { doer: Person; topic: string; state: State; reply?: string }, now: number): Promise<boolean | 'same' | 'out'> {
   const isOver = (r: Row) => r.state.text === '已完成' || r.state.text === '已撤回'
   const isByMe = (r: Row) => r.by.mentions[0]?.isSelf ?? (d.isOwner && !r.by.text)
   const same = ({ rows }: Page) => rows.find(r => r.topic.text === topic && !isOver(r) && isByMe(r) && r.who.mentions[0]?.id === doer.id)
@@ -350,7 +350,8 @@ export async function addTask($: EngineInterface, d: Doc, { doer, topic, state, 
     const row = same(page)
     return row !== undefined && isAsAsked(row)
   })
-  return isDone || (already !== undefined && (isAsAsked(already) || 'out'))
+  if (already) return isDone || isAsAsked(already) ? 'same' : 'out'
+  return isDone
 }
 
 /** 把约定里我那行标成已确认；内容和我看到的不一样了就不标。 */

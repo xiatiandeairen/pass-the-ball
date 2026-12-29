@@ -371,8 +371,8 @@ test('av_add_task_failure_is_said_and_never_doubles', async ($, on) => {
   net.isAnswerLost = true
   expect(await add($, task)).toContain('加上了')
   expect(d.rows.length).toBe(2)
-  // 又交了一遍一样的：上一件还没办完，不再加。
-  expect(await add($, task)).toContain('加上了')
+  // 又交了一遍一样的：上一件还没办完，不再加，也不说加上了。
+  expect(await add($, task)).toContain('没有另加')
   expect(d.rows.length).toBe(2)
 })
 

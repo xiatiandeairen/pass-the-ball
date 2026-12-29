@@ -330,7 +330,7 @@ for (const [name, was, more, answer, state, reply] of [
   await $.session.start(START)
   await clock.advance(16_000)
   net.answer = answer
-  expect((await call($, 'add_task', more)).done).toBeTruthy()
+  expect((await call($, 'add_task', more)).done).toContain('没有另加')
   expect(d.rows.map(r => [r.state, r.reply])).toEqual([[state, reply]])
 })
 test('av_same_task_again_cannot_be_held_once_delivered', async ($, on) => {
@@ -446,4 +446,12 @@ test('av_kind_when_still_works_after_asker_wants_me', async ($, on) => {
   edit(d, 'T1', { state: '未送达', reply: '找本人' })
   await clock.advance(30_000)
   expect(log.notices).toEqual(['要办 · 小李 · 协作 T1'])
+})
+// 没有约定可核对的人：说清不用写缺什么，不说 kind 写错了
+test('av_add_task_refused_lack_when_nothing_to_check', async ($, on) => {
+  const { clock, log } = world(on, [theirs([{ ...pact('@老陈'), confirm: '未确认' }], row('T1', '@小李', '@老陈', '在办'))])
+  await $.session.start(START)
+  await clock.advance(16_000)
+  expect((await call($, 'add_task', TASK)).error).toContain('去掉 missing')
+  expect([log.dialogs, log.writes]).toEqual([[], 0])
 })
