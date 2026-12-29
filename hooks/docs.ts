@@ -336,7 +336,7 @@ const spareOps = (page: Page, { table: id, extra, needsOne }: Tidy['spares'][num
 
 /** 把我这份文档的事项表整理好：编号和空行。和我看到的不是同一版就先不动，等人停下来。 */
 export async function tidyUp($: EngineInterface, d: Doc): Promise<boolean> {
-  const planIn = (page: Page) => tidyOf(page.rows, d.top ?? 0, d.held ?? {})
+  const planIn = (page: Page) => tidyOf(page.rows, d.top ?? 0, d.holders ?? {})
   return rewrite($, d, async page => {
     if (page.isPartial || page.rev !== d.rev) return undefined
     const plan = planIn(page)

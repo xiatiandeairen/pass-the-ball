@@ -18,17 +18,27 @@ const groupsOf = (rows: Row[]) => {
   for (const r of rows) if (!isSpare(r) && numberOf(r.no)) groups.set(`${r.table}#${numberOf(r.no)}`, [...(groups.get(`${r.table}#${numberOf(r.no)}`) ?? []), r])
   return groups
 }
-/** 每个编号是哪件事，行删了也记着。isMoved 是换了位置的同一件；原来那件改了标题、换了人，记的跟着改；别的行写上这个号不算。 */
-export const heldIn = (rows: Row[], before: Row[], old: Record<string, string>, isMoved: (r: Row) => boolean) => ({
-  ...old,
-  ...Object.fromEntries([...groupsOf(rows)].flatMap(([at, same]) => {
+/** 一个编号归哪件事：记着那一行和它的内容。 */
+export type Holder = { row: string; key: string }
+/**
+ * 每个编号归哪件事，行删了也记着。
+ * 内容一样的就是它（剪切粘贴会换行 id）；没有一样的，看是不是同一行，或 isMoved 认出来是搬过去的；都不是就是别的事写了这个号，不改记录。
+ * 原来那件还在表里、换了别的号的，是有人特意改的，听人的。
+ */
+export const holdersIn = (rows: Row[], old: Record<string, Holder>, isMoved: (r: Row) => boolean) => {
+  const holders = { ...old }
+  for (const [at, same] of groupsOf(rows)) {
     const was = old[at]
-    if (was === undefined) return new Set(same.map(keyOf)).size === 1 ? [[at, keyOf(same[0]!)]] : []
-    if (same.some(r => keyOf(r) === was)) return []
-    const it = same.find(r => isMoved(r) || before.some(x => x.id === r.id && x.no === r.no && keyOf(x) === was))
-    return it ? [[at, keyOf(it)]] : []
-  })),
-})
+    const isGivenUp = was && rows.some(r => r.id === was.row && !same.includes(r))
+    const alike = was ? same.filter(r => keyOf(r) === was.key) : []
+    const it = (was && !(isGivenUp && alike.length === 0))
+      ? (alike[0] ?? same.find(r => r.id === was.row || isMoved(r)))
+      : new Set(same.map(keyOf)).size === 1 ? same[0] : undefined
+    if (it) holders[at] = { row: it.id, key: keyOf(it) }
+    else if (isGivenUp) delete holders[at]
+  }
+  return holders
+}
 
 /** 用过的最大编号。空行不占号；old 是以前见过的，行删了号也不再用。 */
 export const topOf = (rows: Row[], old = 0) => Math.max(old, ...rows.filter(r => !isSpare(r)).map(r => numberOf(r.no)))
@@ -53,8 +63,8 @@ export type Tidy = {
   stuck: { row: Row; why: 'same' | 'comment' | 'twin' }[]
 }
 
-/** 该怎么整理。top 是用过的最大编号，held 是每个编号原来是哪件事：别的事写了这个号，就换一个。 */
-export const tidyOf = (rows: Row[], top: number, held: Record<string, string>): Tidy => {
+/** 该怎么整理。top 是用过的最大编号，holders 是每个编号归哪件事：别的事写了这个号，就换一个。 */
+export const tidyOf = (rows: Row[], top: number, holders: Record<string, Holder>): Tidy => {
   const real = rows.filter(r => !isSpare(r))
   const isWanted = (r: Row) => isFilled(r) && !isOver(r)
   // 评论挂在编号上，改了就没地方挂。
@@ -78,11 +88,11 @@ export const tidyOf = (rows: Row[], top: number, held: Record<string, string>): 
     } else later.push(r)
   }
   for (const [at, same] of groupsOf(rows)) {
-    const isKnown = held[at] !== undefined
-    if (!isKnown && new Set(same.map(keyOf)).size === 1) continue
-    const others = same.filter(r => isWanted(r) && keyOf(r) !== held[at])
+    const holder = holders[at]
+    if (!holder && new Set(same.map(keyOf)).size === 1) continue
+    const others = same.filter(r => isWanted(r) && keyOf(r) !== holder?.key)
     // 分不清的，一个编号只说一次。
-    if (!isKnown) stuck.push(...others.slice(-1).map(row => ({ row, why: 'same' as const })))
+    if (!holder) stuck.push(...others.slice(-1).map(row => ({ row, why: 'same' as const })))
     else for (const r of others) canChange(r) ? later.push(r) : stuck.push({ row: r, why: 'comment' })
   }
   let next = Math.max(top, ...taken)

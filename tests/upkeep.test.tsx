@@ -101,6 +101,37 @@ for (const [name, change] of [
   await clock.advance(3 * 60_000)
   expect([d.rows.map(r => r.no).sort(), log.tries]).toEqual([['T1', 'T2', 'T3'], 0])
 })
+// U4.3 分几步改，最后还是原来那件：编号不变
+for (const [name, steps] of [
+  ['swapped_by_hand', [(d: FakeDoc) => { d.rows[1]!.no = 'T3'; d.rows[2]!.no = 'T2' }]],
+  ['renamed_while_the_header_was_broken', [(d: FakeDoc) => { d.heads = ['号', '事项', '谁办', '状态', '回复', '最近更新'] }, (d: FakeDoc) => { d.rows[1]!.topic = '改了标题' }, (d: FakeDoc) => { delete d.heads }]],
+  ['cleared_renamed_and_filled_back', [(d: FakeDoc) => { d.rows[1]!.no = '' }, (d: FakeDoc) => { d.rows[1]!.topic = '改了标题' }, (d: FakeDoc) => { d.rows[1]!.no = 'T2' }]],
+] as const) test(`av_tidy_keeps_number_when_${name}`, async ($, on) => {
+  const d = mine(row('T1'), row('T2'), row('T3'))
+  const { clock, log } = world(on, [d])
+  await open($, clock)
+  await clock.advance(40_000)
+  for (const step of steps) {
+    step(d)
+    d.rev += 1
+    await clock.advance(16_000)
+  }
+  await clock.advance(3 * 60_000)
+  expect([d.rows.map(r => r.no).sort(), log.tries]).toEqual([['T1', 'T2', 'T3'], 0])
+})
+// U4.4 原来那件被改成别的号，两件新的同时写上空出来的号：分不清给谁，告诉文档主人
+test('av_tidy_freed_number_taken_by_two_is_told', async ($, on) => {
+  const d = mine(row('T1'), row('T2'))
+  const { clock, log } = world(on, [d])
+  await open($, clock)
+  await clock.advance(40_000)
+  d.rows[1]!.no = 'T5'
+  d.rows.push(row('T2', { topic: '甲' }), row('T2', { topic: '乙', by: '@小王' }))
+  d.rev += 1
+  await clock.advance(3 * 60_000)
+  expect([table(d), log.tries]).toEqual([['T1|事项T1', 'T5|事项T2', 'T2|甲', 'T2|乙'], 0])
+  expect((await lines($)).filter(l => l.startsWith('出错') && l.includes('T2')).length).toBe(1)
+})
 test('av_tidy_keeps_number_when_restored', async ($, on) => {
   const d = mine(row('T1'), row('T2'))
   const { clock, log } = world(on, [d])
@@ -318,6 +349,13 @@ test('av_tidy_refused_is_not_retried_forever', async ($, on) => {
   expect(await lines($)).toEqual([])
 })
 // U5.3 撞了号又改不进去：告诉文档主人，不能悄悄漏掉一件
+test('av_tidy_refused_same_digits_are_told', async ($, on) => {
+  const d = { ...mine(row('2', { topic: '一件' }), row('2', { topic: '另一件' })), isLocked: true }
+  const { clock } = world(on, [d])
+  await open($, clock)
+  await clock.advance(3 * 60_000)
+  expect((await lines($)).filter(l => l.startsWith('出错') && l.includes('编号 2')).length).toBe(1)
+})
 test('av_tidy_refused_same_number_is_told', async ($, on) => {
   const d = mine(row('T1'))
   const { clock } = world(on, [d])

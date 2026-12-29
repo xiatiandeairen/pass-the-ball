@@ -3,7 +3,7 @@
 import type { Item } from '../types'
 import { cardText, cellAt, spotText, termsOf, type Spot, type Terms } from './card'
 import { AGAIN, BY_AGENT, CONFIRMED, IN_PERSON, KEPT, STATES, isSpare, type Cell, type Pact, type Page, type Row, type State } from './table'
-import { heldIn, tidyOf, topOf } from './tidy'
+import { type Holder, holdersIn, tidyOf, topOf } from './tidy'
 import { cut, faultIn, quoted } from './words'
 
 type Said = { id: string; seq: number; at: number; by?: string; name: string; text: string; isSelf: boolean }
@@ -73,7 +73,7 @@ export type Doc = {
   /** 事项表用过的最大编号，行删了也记着。 */
   top?: number
   /** 每个编号是哪件事，撞了号看是谁的。 */
-  held?: Record<string, string>
+  holders?: Record<string, Holder>
   /** 哪一刻起没再变过，停下来才整理。 */
   stillAt?: number
   /** 整理过、没整理成的那一版，变了再试。 */
@@ -302,7 +302,7 @@ export const applyPage = (d: Doc, page: Page, now: number): Doc => {
     if (page.isPartial) seen[id] = old
     else if (OPEN.includes(old.state)) seen[id] = { ...old, missingAt: old.missingAt ?? now }
   }
-  return { ...base, rows, isTableLost: false, seen, gone, held: heldIn(rows, d.rows, d.held ?? {}, r => moved.has(r.id)), top: topOf(rows, d.top) }
+  return { ...base, rows, isTableLost: false, seen, gone, holders: holdersIn(rows, d.holders ?? {}, r => moved.has(r.id)), top: topOf(rows, d.top) }
 }
 
 /** 找不到的行等够了时间还没回来，才算删了。文档没变化时也要看，所以单独一步。 */
@@ -382,13 +382,13 @@ export const itemsOf = (d: Doc): Item[] => {
   if (d.isOwner && d.hasOldPact) item('old', 'pact', '', '', place, '约定还是以前的一张表，已经不起作用。要换成两张：一张写谁负责、不负责什么，一张写什么事来找、要带什么', 0)
   // 整理得好的不用说，过一会儿就好了。
   // 上一版存下的行没有编号那一格，等重读。
-  const tidy = d.isOwner && d.rows.every(r => r.mark) ? tidyOf(d.rows, d.top ?? 0, d.held ?? {}) : undefined
+  const tidy = d.isOwner && d.rows.every(r => r.mark) ? tidyOf(d.rows, d.top ?? 0, d.holders ?? {}) : undefined
   for (const { row: r, why } of tidy?.stuck ?? []) {
     if (d.seen[r.id]) item('bad', `${r.id}/${why}`, r.id, '', `${place}第 ${r.line} 行`, why === 'same' ? `编号 ${r.no} 和别的行一样，分不清是哪件的，改一个就好` : why === 'twin' ? '和别的行是同一件事、同一个人，没给编号；是两件就把事项写清楚，多余的删掉' : `编号${r.no ? ` ${r.no} 要换一个` : '还空着'}，这一行挂着评论，插件不敢动，直接在文档里改就好`, 0)
   }
-  // 换号写不进去的要说，不然这件就悄悄漏了。
-  const denied = d.deniedRev === d.rev ? (tidy?.numbers ?? []).filter(x => /^T\d+$/i.test(x.row.no)).map(x => x.row) : []
-  for (const r of denied) item('bad', `${r.id}/denied`, r.id, '', `${place}第 ${r.line} 行`, `编号 ${r.no} 已经是别的事的了，插件没改成，直接在文档里换一个就好`, 0)
+  // 撞了号、换号又写不进去的要说，不然这件就悄悄漏了。
+  const denied = d.deniedRev === d.rev ? (tidy?.numbers ?? []).filter(x => /^T\d+$/i.test(x.row.no) || (isDispatched(x.row) && !d.seen[x.row.id])).map(x => x.row) : []
+  for (const r of denied) item('bad', `${r.id}/denied`, r.id, '', `${place}第 ${r.line} 行`, `编号${r.no ? ` ${r.no} 和别的事一样，要换一个` : '还空着'}，插件没改成，直接在文档里改就好`, 0)
   for (const r of d.rows) {
     const fault = faultOf(r)
     if (fault) {

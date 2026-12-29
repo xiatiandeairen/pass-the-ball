@@ -335,7 +335,7 @@ async function tidyDocs($: EngineInterface, old: Box['docs'], now: number): Prom
   const docs = { ...old }
   let hasTried = false
   for (const d of Object.values(old)) {
-    if (!d.isOwner || d.readTrouble || d.rev === undefined || d.triedRev === d.rev || now - (d.stillAt ?? now) < TYPING_MS || isTidy(tidyOf(d.rows, d.top ?? 0, d.held ?? {}))) continue
+    if (!d.isOwner || d.readTrouble || d.rev === undefined || d.triedRev === d.rev || now - (d.stillAt ?? now) < TYPING_MS || isTidy(tidyOf(d.rows, d.top ?? 0, d.holders ?? {}))) continue
     if (isIgnored(await loadSettings($), d.slug)) continue
     hasTried = true
     try {
