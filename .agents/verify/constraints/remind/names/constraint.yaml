@@ -9,6 +9,7 @@ tests:
 - av_talk_accepted_changes_only_that_cell
 - av_pact_line_written_only_after_i_press
 - av_create_doc_only_after_i_press
+- av_toast_has_no_you_or_me
 gaps:
 - 没有测试画出来的那种界面：只有测试走到的才查，比如只在断网时才弹的提示
 - Claude 在对话里自己说的话

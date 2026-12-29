@@ -5,6 +5,7 @@ tests:
 - av_lacking_task_kept
 - av_kept_task_never_reaches_the_other_side_until_withdrawn
 - av_kept_task_never_reaches_the_other_side_until_filled_in
+- av_kept_task_comment_never_reaches_the_other_side
 update_when: “先留着”写进文档的那句话变了
 gaps:
 - 真 claude.ai 文档的返回和测试里的假文档不一样：表格、评论、下拉框的格式变了，测试照样过

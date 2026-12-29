@@ -3,5 +3,6 @@ why: 用户直接在会话里回了话却没写回文档，对方收不到；每
 type: test
 tests:
 - av_waiting_reply_is_told_to_claude_once
+- av_waiting_reply_brings_at_most_three
 gaps:
 - Claude 拿到之后没有写回文档，或把不相干的话当成回复：靠 skill 里的写法，这里不守

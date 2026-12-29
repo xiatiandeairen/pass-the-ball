@@ -10,7 +10,10 @@ tests:
 - av_pact_news_gone_after_i_comment
 - av_pact_news_comes_back_only_when_changed_again
 - av_pact_news_quiet_when_commented_before_seen
+- av_pact_news_told_when_comment_is_older
+- av_pact_news_gone_after_i_comment_on_a_kind
 update_when: 约定表的列或“已确认”这个词变了
 gaps:
 - 真 claude.ai 文档的返回和测试里的假文档不一样：表格、评论、下拉框的格式变了，测试照样过
 - 评论挂在正文别处、没挂在那个人的行上：不算评论过，提醒还在
+- 插件没开时文档主人评论过、那个人没再改：评论里没有文档版本，分不清，会多提醒一次；两分钟内评论完又改的会漏掉

@@ -143,7 +143,7 @@ test('av_answer_not_over_a_reply_just_written', async ($, on) => {
 })
 
 // S5 草稿：发就写进文档；连着三次没改，问一次要不要以后直接答
-test('draft_sent_three_times_offers_auto', async ($, on) => {
+test('av_drafts_sent_three_times_offers_auto', async ($, on) => {
   const d = theirs(row('T1', '@我', '未送达'))
   const { clock, log, net } = world(on, [d], set({}))
   net.says = { T1: FACT, T2: FACT, T3: FACT }
@@ -158,7 +158,7 @@ test('draft_sent_three_times_offers_auto', async ($, on) => {
   }
   expect((await lines($)).length).toBe(1)
   await click($, '好')
-  expect((log.stored['settings:guest'] as { docs: Record<string, Setting> }).docs['发版']).toEqual({ when: 'now', kinds: { 问进度: { how: 'auto' } } })
+  expect((log.stored['settings:guest'] as { docs: Record<string, Setting> }).docs['发版']).toMatchObject({ when: 'now', kinds: { 问进度: { how: 'auto' } } })
   expect(await lines($)).toEqual([])
 })
 

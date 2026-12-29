@@ -7,9 +7,9 @@ import { createDoc, EDITS, HOLDS, sourceText, specOf, specText } from './create'
 import { accountOf, addTask, cardOf, changeState, clockText, commentOnCard, confirmPact, dateText, isNotConnected, listDocs, lookAtMyPact, lookForTask, openDoc, refresh, replyTo, reviseMyPact, textOfDoc, troubled, whyNoEdit, writeMyPact } from './docs'
 import { DRAFTING_MS, isDrafter, startDraft, takeDraft } from './draft'
 import { isHeld, needsRush, judge, wasAnswered, wasReturned, type Batch, type Look, type Verdict } from './look'
-import { changeSettings, distrust, howOf, ignoreDoc, inheritKinds, isIgnored, needsKind, NO_SETTINGS, PRESETS, renameKinds, settingOf, type Settings, settingText, waitOf } from './settings'
+import { changeSettings, distrust, howOf, ignoreDoc, inheritKinds, isIgnored, needsKind, NO_SETTINGS, PRESETS, renamedIn, renameKinds, settingOf, type Settings, settingText, syncKinds, waitOf } from './settings'
 import { BY_AGENT, IN_PERSON, KEPT, TERMS, type Pact, type Page, type Row, type State } from './table'
-import { askerOf, findRow, freshOf, isActive, isConfirmed, isMineRow, isMyPact, isOnlyLack, isReplyFree, itemsOf, myPact, newDoc, pactKey, renamedIn, SHAPE, TALK_END, talkText, waitNote, wordsIn, type Doc, type Fresh } from './turn'
+import { askerOf, findRow, freshOf, isActive, isConfirmed, isMineRow, isMyPact, isOnlyLack, isReplyFree, isUntouched, itemsOf, kindRows, myPact, newDoc, pactKey, SHAPE, TALK_END, talkText, waitNote, wordsIn, type Doc, type Fresh } from './turn'
 import { cut, faultIn, lineOf, MAX_TEXT, quoted } from './words'
 
 // 每 10 秒联网看一次；每 2 秒看一眼本机缓存，让没轮到查的会话也能马上显示。
@@ -304,12 +304,12 @@ async function markReceived($: EngineInterface, box: Box, now: number) {
       const key = `${d.slug}/${seen?.uid}/${seen?.at}`
       if (!isNew(r) || !seen || held.has(key)) continue
       const wait = waiting.find(w => w.item.key === `${key}/ask`)
-      const reply = wait && !wait.isIdle && !askerOf(d, r).isSelf && r.reply.isBlank ? waitNote(waitText(wait, now)) : undefined
+      const reply = wait && !wait.isIdle && !askerOf(d, r).isSelf && isUntouched(r) ? waitNote(waitText(wait, now)) : undefined
       // 不看的文档不能让对方以为我收到了；可能刚刚才说的，写之前再看一次。
       if (isIgnored(await loadSettings($), d.slug)) break
       hasTried = true
       try {
-        await inTime($, changeState($, d, { row: r.id, no: r.no }, x => isNew(x) && (reply === undefined || x.reply.isBlank), '待处理', now, reply))
+        await inTime($, changeState($, d, { row: r.id, no: r.no }, x => isNew(x) && (reply === undefined || isUntouched(x)), '待处理', now, reply))
         docs[d.slug] = { ...d, writeTrouble: undefined }
       } catch (err) {
         docs[d.slug] = { ...d, writeTrouble: troubled(trouble, err, now) }
@@ -320,6 +320,12 @@ async function markReceived($: EngineInterface, box: Box, now: number) {
     }
   }
   return hasTried ? docs : undefined
+}
+
+/** 看过的事记的是旧类名，一起改：之后点“找本人”、数连着几次，都按现在的名字算。 */
+async function renameLooks($: EngineInterface, slug: string, renamed: [string, string][]) {
+  const nameNow = (l: Look) => (l.slug === slug ? renamed.find(([from]) => from === l.kind)?.[1] : undefined)
+  if (renamed.length > 0) await amend<Look[]>($, looksKey(), (old = []) => (old.some(nameNow) ? old.map(l => ({ ...l, kind: nameNow(l) ?? l.kind })) : undefined))
 }
 
 /** 联网查一轮并存下来。被别的会话抢先时用它的结果，通知也归它弹。 */
@@ -341,13 +347,13 @@ async function fetchRound($: EngineInterface, box: Box, version: number, now: nu
       return
     }
     next = { at: now, busyUntil: 0, okAt: now, fails: 0, docs, notified: box.notified }
+    const settings = await loadSettings($)
     for (const d of Object.values(docs)) {
-      const renamed = renamedIn(box.docs[d.slug], d)
-      if (renamed.length === 0) continue
-      await amend<Settings>($, settingsKey(), (old = NO_SETTINGS) => renameKinds(old, d.slug, renamed))
-      // 看过的事记的是旧类名，一起改：之后点“找本人”、数连着几次，都按现在的名字算。
-      const nameNow = (l: Look) => (l.slug === d.slug ? renamed.find(([from]) => from === l.kind)?.[1] : undefined)
-      await amend<Look[]>($, looksKey(), (old = []) => (old.some(nameNow) ? old.map(l => ({ ...l, kind: nameNow(l) ?? l.kind })) : undefined))
+      const rows = kindRows(d)
+      if (!syncKinds(settings, d.slug, rows)) continue
+      // 设置最后存：它记着改过名没有，前面没存成，下一轮还会重来。
+      await renameLooks($, d.slug, renamedIn(settings, d.slug, rows))
+      await amend<Settings>($, settingsKey(), (old = NO_SETTINGS) => syncKinds(old, d.slug, rows))
     }
   } catch (err) {
     next = { ...box, at: now, busyUntil: 0, fails: box.fails + 1, error: reasonOf(err) }
@@ -459,7 +465,7 @@ async function lookAtFresh($: EngineInterface, box: Box, now: number): Promise<b
       // 判断要好几秒，这期间可能说了不看这份，或这类改成了不直接答。
       const latest = await loadSettings($)
       if (!act || isIgnored(latest, f.slug) || (act.to === '待确认' && howOf(latest, f.slug, v.kind) !== 'auto')) continue
-      const isStill = (r: Row) => isMineRow(r) && r.state.text === '未送达' && r.topic.text === f.topic && r.reply.isBlank
+      const isStill = (r: Row) => isMineRow(r) && r.state.text === '未送达' && r.topic.text === f.topic && isUntouched(r)
       // 先记再写：写成了却没收到回音，或拖到超时之后才写成，也要让我看到替我答过。确定没写才划掉。
       const isAnswer = act.to === '待确认'
       if (isAnswer) await mark($, f.key, { fate: 'auto' })
@@ -727,6 +733,12 @@ async function planPact($: EngineInterface, input: Record<string, unknown>): Pro
       label: '写上',
       write: async () => {
         if (card && !(await inTime($, writeMyPact($, d, card, seen)))) return CHANGED
+        // 改名的先搬好，再看沿用：反过来，刚沿用的会被当成新名字以前留下的。
+        const renamed = (card?.kinds ?? []).flatMap((k): [string, string][] => (k.was && k.was !== k.name ? [[k.was, k.name]] : []))
+        if (renamed.length > 0) await (async () => {
+          await renameLooks($, d.slug, renamed)
+          await amend<Settings>($, settingsKey(), (old = NO_SETTINGS) => renameKinds(old, d.slug, renamed))
+        })().catch(() => undefined)
         const kept = card && !(mine && isConfirmed(mine)) ? await inherit($, d.slug, card.kinds.map(k => k.name)) : ''
         const told = d.isOwner ? '' : `，${owner}会收到`
         if (!talk) return { done: `写上了${told}${kept}`, link: d.url }

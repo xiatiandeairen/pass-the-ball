@@ -2,7 +2,7 @@
 
 import type { Item } from '../types'
 import { cardText, cellAt, spotText, termsOf, type Spot, type Terms } from './card'
-import { BY_AGENT, CONFIRMED, IN_PERSON, KEPT, STATES, type Cell, type Pact, type Page, type Row, type Section, type State } from './table'
+import { AGAIN, BY_AGENT, CONFIRMED, IN_PERSON, KEPT, STATES, type Cell, type Pact, type Page, type Row, type Section, type State } from './table'
 import { cut, faultIn, quoted } from './words'
 
 type Said = { id: string; seq: number; at: number; by?: string; name: string; text: string; isSelf: boolean }
@@ -58,8 +58,6 @@ export type Doc = {
   owner?: { name?: string; id?: string; isSelf?: boolean }
   rows: Row[]
   pacts: Pact[]
-  /** 我那几类事各在哪一行、上次叫什么。名字清空了也记着，重新填上时才认得出是改名。 */
-  kindNames?: Record<string, string>
   /** 约定还是以前的一张表，新的两张还没有。 */
   hasOldPact?: boolean
   /** 等我确认的约定，第一次看到是什么时候。 */
@@ -159,10 +157,12 @@ export const pactKey = (slug: string, p: Pact) => `${slug}/${pactId(p)}/pact`
 /** 要攒到固定时间的，先在回复格里告诉对方大概什么时候看。 */
 export const waitNote = (when: string) => `${BY_AGENT}已收到，预计 ${when}看`
 const isWaitNote = (text: string) => /^agent：已收到，预计 (\d\d-\d\d )?\d\d:\d\d 看$/.test(text)
-/** 回复格里别人写的话，插件自己写的那句预计时间不算。 */
-export const wordsIn = (reply = '') => (isWaitNote(reply) ? '' : reply)
+/** 回复格里别人写的话，插件自己写的预计时间、“重新派出”不算。 */
+export const wordsIn = (reply = '') => (isWaitNote(reply) || reply === AGAIN ? '' : reply)
+/** 回复格里还没人说过话：空着，或只有插件写的“重新派出”。 */
+export const isUntouched = (r: Row) => r.reply.isBlank || (r.reply.isPlain && r.reply.text === AGAIN)
 /** 回复格能不能写：空着的、插件写的那句预计时间，或还是我看到时的样子。多一个字、多一张图都是别人刚加的，不盖掉。 */
-export const isReplyFree = (r: Row, seen: string) => r.reply.isBlank || (r.reply.isPlain && (r.reply.text === seen || isWaitNote(r.reply.text)))
+export const isReplyFree = (r: Row, seen: string) => r.reply.isBlank || (r.reply.isPlain && (r.reply.text === seen || wordsIn(r.reply.text) === ''))
 /** 某个人的约定。 */
 export const pactOf = (d: Pick<Doc, 'pacts'>, name?: string) => d.pacts.find(p => name !== undefined && p.who.mentions[0]?.name === name)
 /** 回复格里除了插件写的“缺……”没有别的：缺的每一样都是那个人约定里的原话。认不准就当有人写过。 */
@@ -229,7 +229,7 @@ const dealsOf = (d: Doc, page: Page, now: number): Doc['deals'] => {
 
 export const applyPage = (d: Doc, page: Page, now: number): Doc => {
   const pactSeen = Object.fromEntries(page.pacts.filter(p => isMyPact(p) && !isConfirmed(p)).map(p => [pactId(p), d.pactSeen[pactId(p)] ?? now]))
-  const base = { ...d, pactSeen, deals: dealsOf(d, page, now), sections: page.sections, proposals: batchOf(d, page), rev: page.rev, owner: page.owner ?? d.owner, pacts: page.pacts, kindNames: { ...d.kindNames, ...Object.fromEntries((myPact({ ...d, pacts: page.pacts })?.kinds ?? []).map(k => [k.id, k.name.text])) }, hasOldPact: page.hasOldPact && page.pactTables.length === 0 }
+  const base = { ...d, pactSeen, deals: dealsOf(d, page, now), sections: page.sections, proposals: batchOf(d, page), rev: page.rev, owner: page.owner ?? d.owner, pacts: page.pacts, hasOldPact: page.hasOldPact && page.pactTables.length === 0 }
   // 表头被改坏时一行都读不到。这不等于事情没了：记忆留着，等认得出再比较。
   if (!page.hasTable) return { ...base, rows: [], isTableLost: page.isMisnamed || d.isTableLost || d.rows.length > 0 }
 
@@ -308,18 +308,22 @@ export type Utterance = {
   payload?: { value?: { kind?: string; body?: string; parent?: { object: string; id: string } } }
 }
 
-export const applyComments = (d: Doc, news: Utterance[]): Doc => {
+// 评论里没写当时文档是哪一版。刚评论不久的，看的就是现在这一版；再早的可能评论完又改了，分不清，照常告诉我。
+const JUST_MS = 2 * 60_000
+
+export const applyComments = (d: Doc, news: Utterance[], now: number): Doc => {
   const threads = new Map(d.threads.map(t => [t.id, t]))
   // 第一次看这份文档：正文里的旧评论早就在那了，只有挂在没办完的事、约定或写了负责人的节上的才算没看过。
   const isFirst = !d.hasReadComments
   // 我在别人那张约定上评论过，就算看过那一版了。以这次读之前知道的那一版为准：评论前后刚好又改了的，还是要告诉我。
   const deals = { ...d.deals }
-  const hear = (thread: string) => {
+  const hear = (thread: string, at: number) => {
     const p = d.pacts.find(x => !isMyPact(x) && x.threads.includes(thread))
     if (!p) return
     const [key, deal] = [dealKey(d.pacts, p), deals[dealKey(d.pacts, p)]]
-    // 还没记过的是刚写的新约定：我评论时看到的就是它。
-    deals[key] = deal ? { ...deal, heard: deal.next?.text ?? deal.text } : { text: '', heard: dealText(p) }
+    // 还没记过的是插件没扫到过的新约定。
+    if (deal) deals[key] = { ...deal, heard: deal.next?.text ?? deal.text }
+    else if (now - at <= JUST_MS) deals[key] = { text: '', heard: dealText(p) }
   }
   const live = [...d.rows.filter(r => r.state.text !== '已完成' && r.state.text !== '已撤回'), ...d.pacts, ...d.sections]
   for (const u of news) {
@@ -339,19 +343,15 @@ export const applyComments = (d: Doc, news: Utterance[]): Doc => {
       continue
     }
     if (!v.body) continue
-    if (u.actor?.self) hear(root)
+    if (u.actor?.self) hear(root, Date.parse(u.at) || 0)
     const last = { id: u.id, seq: u.seq, by: u.actor?.principal, at: Date.parse(u.at) || 0, name: quoted(u.actor?.name ?? '同事', 40), text: v.body.replace(/\s+/g, ' ').trim(), isSelf: u.actor?.self === true }
     threads.set(root, { id: root, before: old ? [...old.before, old.last].slice(-5) : [], isResolved: isFirst && !live.some(r => r.threads.includes(root)), last })
   }
   return { ...d, deals: d.deals && deals, threads: [...threads.values()], seq: Math.max(d.seq, ...news.map(u => u.seq)), hasReadComments: true }
 }
 
-/** 类名改了、还是原来那一行的：设置要跟着走。 */
-export const renamedIn = (old: Doc | undefined, d: Doc): [string, string][] =>
-  (myPact(d)?.kinds ?? []).flatMap((k): [string, string][] => {
-    const was = old?.kindNames?.[k.id]
-    return was && was !== k.name.text ? [[was, k.name.text]] : []
-  })
+/** 我约定里的几类事，各在哪一行。 */
+export const kindRows = (d: Doc) => (myPact(d)?.kinds ?? []).map(k => ({ id: k.id, name: k.name.text }))
 
 const whole = (s: string) => quoted(s, Infinity)
 const noAgent = (s: string) => whole(s.replace(BY_AGENT, ''))
@@ -448,7 +448,7 @@ export const freshOf = (d: Doc): Fresh[] => {
     const seen = d.seen[r.id]
     if (!seen || !isMineRow(r) || askerOf(d, r).isSelf || r.state.text !== '未送达' || r.reply.text === IN_PERSON) return []
     // 手打的名字退回去没人收得到，直接给我。
-    const canReturn = kinds.some(k => k.bring) && !askerOf(d, r).isTyped && r.reply.isBlank && !seen.wasReturned
-    return [{ key: `${d.slug}/${seen.uid}/${seen.at}`, slug: d.slug, uid: `${d.slug}/${seen.uid}`, row: r.id, no: r.no, label: `《${d.title}》${label(r.no, r.topic.text)}`, topic: r.topic.text, kinds, canReturn, isReplyBlank: r.reply.isBlank }]
+    const canReturn = kinds.some(k => k.bring) && !askerOf(d, r).isTyped && isUntouched(r) && !seen.wasReturned
+    return [{ key: `${d.slug}/${seen.uid}/${seen.at}`, slug: d.slug, uid: `${d.slug}/${seen.uid}`, row: r.id, no: r.no, label: `《${d.title}》${label(r.no, r.topic.text)}`, topic: r.topic.text, kinds, canReturn, isReplyBlank: isUntouched(r) }]
   })
 }

@@ -65,7 +65,7 @@ export const kindsOf = (p: FakePact): FakeKind[] => {
   return p.kinds!
 }
 const CONFIRMS = ['未确认', '已确认']
-type Comment = { id: string; /** 事项的编号，或约定里那个人；挂在事情表上写“那个人/哪类事”。 */ row?: string; root?: string; name: string; isSelf: boolean; body: string; seq: number; isDeleted?: boolean }
+type Comment = { id: string; /** 事项的编号，或约定里那个人；挂在事情表上写“那个人/哪类事”。 */ row?: string; root?: string; name: string; isSelf: boolean; body: string; seq: number; /** 什么时候写的，不写就是刚开始那一刻。 */ at?: number; isDeleted?: boolean }
 export type FakeDoc = { /** 标题下面那行里的 @，不写就是老陈。 */ byline?: string; /** 正文里的一段话。 */ body?: string; /** 正文后面的原始内容：分节、建议，照抄真文档返回的样子。 */ xml?: string; slug: string; title: string; isMine: boolean; rev: number; rows: FakeRow[]; comments: Comment[]; hasTable: boolean; heads?: string[]; isLocked?: boolean; /** 不能评论。 */ isMuted?: boolean; isBroken?: boolean; isLong?: boolean; isUnlisted?: boolean; cap?: number; second?: FakeRow[]; pacts?: FakePact[]; /** 约定还是以前的一张表。 */ hasOldPact?: boolean; /** 约定表下面的几条维护要求。 */ rules?: string[] }
 let nextId = 2
 
@@ -174,7 +174,7 @@ export const world = (on: On, docs: FakeDoc[], stored: Record<string, unknown> =
     log.calls.push(`${e.tool}:${a.ref?.object ?? 'comments'}:${d.slug}`)
     // 查评论只认 UUID，不认链接末尾那段。
     if (e.tool === 'query' && a.payload?.under?.id !== `uuid-${d.slug}`) return say({ verdict: 'deny', reason: 'intent-shape' }, true)
-    if (e.tool === 'query') return say({ rows: d.comments.filter(c => c.seq > (a.payload?.afterSeq ?? 0)).map(c => ({ seq: c.seq, at: new Date(NOW).toISOString(), verb: c.isDeleted ? 'delete' : 'create', id: c.isDeleted ? c.root : c.id, actor: { principal: c.name === '老陈' ? 'o' : c.name, self: c.isSelf, name: c.name }, payload: c.isDeleted ? null : { value: { body: c.body, parent: c.root ? { object: 'utterance', id: c.root } : { object: 'node', id: 'n' } } } })) })
+    if (e.tool === 'query') return say({ rows: d.comments.filter(c => c.seq > (a.payload?.afterSeq ?? 0)).map(c => ({ seq: c.seq, at: new Date(c.at ?? NOW).toISOString(), verb: c.isDeleted ? 'delete' : 'create', id: c.isDeleted ? c.root : c.id, actor: { principal: c.name === '老陈' ? 'o' : c.name, self: c.isSelf, name: c.name }, payload: c.isDeleted ? null : { value: { body: c.body, parent: c.root ? { object: 'utterance', id: c.root } : { object: 'node', id: 'n' } } } })) })
     if (e.tool === 'create') {
       const { body, parent } = (e.args as unknown as { payload: { value: { body: string; parent: { object: string; id: string; anchor?: { range: string[] } } } } }).payload.value
       if (d.isMuted) return say({ verdict: 'deny', reason: 'access' }, true)
@@ -310,6 +310,9 @@ export const world = (on: On, docs: FakeDoc[], stored: Record<string, unknown> =
     return { value: { isSent: true, channel: 'client' } }
   })
   on('ui.toast', (_, e) => {
+    // 引号里是文档或用户的原话，其余不写“你、我”。
+const text = String((e as { text?: string }).text)
+    if (/[你我]/.test(text.replace(/[“《][^”》]*[”》]/g, ''))) throw new Error(`提示里写了“你、我”：${text}`)
     log.toasts.push(String((e as { text?: string }).text))
     return { value: undefined } as never
   })

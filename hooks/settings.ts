@@ -9,6 +9,8 @@ export type Setting = {
   when: When
   /** 约定里的每类事单独设的，按类名存。没设的先拟好，时间跟着整份文档。 */
   kinds?: Record<string, KindSetting>
+  /** 上次对的时候，每一行叫什么类。和设置存在一起：改名只搬一次，没存成的下一轮重来。 */
+  rows?: Record<string, string>
   /** 什么情况不管时机马上叫我，用户的原话。 */
   urgent?: string
 }
@@ -48,13 +50,32 @@ const setKind = (s: Settings, slug: string, kind: string, change: KindSetting): 
 }
 /** 直接答错了：这类退回先拟好。本来就不是直接答的，不用改。 */
 export const distrust = (s: Settings, slug: string, kind: string): Settings | undefined => (howOf(s, slug, kind) === 'auto' ? setKind(s, slug, kind, { how: 'draft' }) : undefined)
-/** 类改了名字，设置跟着走，几类一起改也各跟各的；新名字以前留下的设置不算数。没有要改的就返回空。 */
-export const renameKinds = (s: Settings, slug: string, renamed: [string, string][]): Settings | undefined => {
-  const kinds = s.docs[slug]?.kinds
-  if (!kinds || !renamed.flat().some(name => Object.hasOwn(kinds, name))) return undefined
+export type KindRow = { id: string; name: string }
+// 边打字边存，可能正好停在另一类的名字上：等名字不重了再算。
+const settled = (kinds: KindRow[]) => kinds.filter(k => !kinds.some(x => x.id !== k.id && x.name === k.name))
+/** 哪几类改了名：还是那一行，名字和上次对的时候不一样。 */
+export const renamedIn = (s: Settings, slug: string, kinds: KindRow[]): [string, string][] =>
+  settled(kinds).flatMap((k): [string, string][] => {
+    const was = s.docs[slug]?.rows?.[k.id]
+    return was !== undefined && was !== k.name ? [[was, k.name]] : []
+  })
+/** 类改了名字，设置跟着走，几类一起改也各跟各的；新名字以前留下的设置不算数。 */
+export const renameKinds = (s: Settings, slug: string, renamed: [string, string][]): Settings => {
+  const old = s.docs[slug]
+  if (!old?.kinds || renamed.length === 0) return s
+  const { kinds, rows = {} } = old
   const rest = Object.entries(kinds).filter(([k]) => !renamed.flat().includes(k))
   const moved = renamed.flatMap(([from, to]) => (Object.hasOwn(kinds, from) ? [[to, kinds[from]!] as const] : []))
-  return { ...s, docs: { ...s.docs, [slug]: { ...settingOf(s, slug), kinds: Object.fromEntries([...rest, ...moved]) } } }
+  const named = Object.entries(rows).map(([id, name]) => [id, renamed.find(([from]) => from === name)?.[1] ?? name])
+  return { ...s, docs: { ...s.docs, [slug]: { ...old, kinds: Object.fromEntries([...rest, ...moved]), rows: Object.fromEntries(named) } } }
+}
+/** 照文档里现在的几类事对一遍：改了名的搬过去，新见到的行记下来。没有要改的就返回空。 */
+export const syncKinds = (s: Settings, slug: string, kinds: KindRow[]): Settings | undefined => {
+  const fresh = settled(kinds).filter(k => s.docs[slug]?.rows?.[k.id] !== k.name)
+  if (Object.keys(s.docs[slug]?.kinds ?? {}).length === 0 || fresh.length === 0) return undefined
+  const next = renameKinds(s, slug, renamedIn(s, slug, kinds))
+  const doc = next.docs[slug]!
+  return { ...next, docs: { ...next.docs, [slug]: { ...doc, rows: { ...doc.rows, ...Object.fromEntries(fresh.map(k => [k.id, k.name])) } } } }
 }
 /** 刚在一份新文档里定了约定：同名的类，照我在别的文档里设过的来。已经设过的不动；没有可沿用的返回空。 */
 export const inheritKinds = (s: Settings, slug: string, names: string[]): Settings | undefined => {

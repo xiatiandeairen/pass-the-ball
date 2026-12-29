@@ -3,7 +3,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import { cellAt, isSameCard, termsOf, type Draft, type Spot, type Terms } from './card'
-import { BY_AGENT, BY_HEADER, CONFIRMED, KEPT, LANDMARKS, plainText, readPage, tablesIn, withKinds, type Pact, type Page, type Row, type State, type Table } from './table'
+import { AGAIN, BY_AGENT, BY_HEADER, CONFIRMED, KEPT, LANDMARKS, plainText, readPage, tablesIn, withKinds, type Pact, type Page, type Row, type State, type Table } from './table'
 import { applyComments, applyPage, findRow, isOneLine, isActive, isConfirmed, isListening, isMyPact, newDoc, settle, type Doc, type Trouble, type Utterance } from './turn'
 import { quoted } from './words'
 
@@ -135,7 +135,7 @@ async function scan($: EngineInterface, d: Doc, now: number): Promise<Doc> {
   if (news.length === 0) return { ...next, hasReadComments: true }
   // 评论不改文档版本，要重读一次才知道新评论挂在哪一行；再从上次的样子重新比较，“不行”和它的原因才合得到一起。
   const page = await view($, d.slug, node)
-  return settle(applyPage({ ...applyComments({ ...last, rows: page.rows, pacts: page.pacts, sections: page.sections }, news), rows: last.rows }, page, now), now)
+  return settle(applyPage({ ...applyComments({ ...last, rows: page.rows, pacts: page.pacts, sections: page.sections }, news, now), rows: last.rows }, page, now), now)
 }
 
 export const troubled = (old: Trouble | undefined, err: unknown, now: number): Trouble => ({ count: (old?.count ?? 0) + 1, reason: String(err), at: now })
@@ -328,8 +328,8 @@ export async function addTask($: EngineInterface, d: Doc, { doer, topic, state, 
   const isOver = (r: Row) => r.state.text === '已完成' || r.state.text === '已撤回'
   const isByMe = (r: Row) => r.by.mentions[0]?.isSelf ?? (d.isOwner && !r.by.text)
   const same = ({ rows }: Page) => rows.find(r => r.topic.text === topic && !isOver(r) && isByMe(r) && r.who.mentions[0]?.id === doer.id)
-  // 回复格里只有“缺什么”的才能换掉，别的话是人写的，留着。
-  const isLack = (r: Row) => r.reply.isBlank || (r.reply.isPlain && [KEPT, BY_AGENT, '缺'].some(x => r.reply.text.startsWith(x)))
+  // 只换掉插件自己写的“缺什么”，别的话是人写的，留着。
+  const isLack = (r: Row) => r.reply.isBlank || (r.reply.isPlain && [KEPT, `${BY_AGENT}缺`].some(x => r.reply.text.startsWith(x)))
   const isAsAsked = (r: Row) => (state === '待补充' ? r.state.text === state && (r.reply.text === reply || !isLack(r)) : r.state.text !== '待补充')
   let already: Row | undefined
   const isDone = await rewrite($, d, async page => {
@@ -337,7 +337,7 @@ export async function addTask($: EngineInterface, d: Doc, { doer, topic, state, 
     const table = page.tables.find(t => t.heads.includes(BY_HEADER)) ?? (d.isOwner ? page.tables[0] : undefined)
     if (already) {
       if (isAsAsked(already) || already.state.text !== '待补充') return undefined
-      return [await pickOp($, d.slug, already.state, state, page.rev), ...textOps(already.time, dateText(now), page.rev), ...(isLack(already) ? textOps(already.reply, reply ?? '补齐了', page.rev) : [])]
+      return [await pickOp($, d.slug, already.state, state, page.rev), ...textOps(already.time, dateText(now), page.rev), ...(isLack(already) ? textOps(already.reply, reply ?? AGAIN, page.rev) : [])]
     }
     if (!table || page.isPartial || (!d.isOwner && (page.owner ?? d.owner)?.id !== doer.id)) return undefined
     const rows = page.rows.filter(r => r.table === table.id)

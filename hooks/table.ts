@@ -20,6 +20,8 @@ export type Term = keyof typeof TERMS
 export const BY_AGENT = 'agent：'
 /** 对方不要代答、要本人看时，回复格里写的话。写在文档里，换一台电脑也认得。 */
 export const IN_PERSON = '找本人'
+/** 先留着或被退回的又派出去、没说补了什么：不算有人回过话，办事人那边照样查缺。 */
+export const AGAIN = '重新派出'
 /** 派的人自己先留着、等补齐再派的，回复格以它开头：办的人还不知道有这件事，不能去打扰。 */
 export const KEPT = '先留着：缺'
 

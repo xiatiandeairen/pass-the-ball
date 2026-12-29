@@ -1,4 +1,4 @@
-constraint: 每个人给约定里的每类事各设“直接答、先拟好、叫本人”和什么时候提醒，只存在本机：各类互不影响，没设过的先拟好，归不进类的叫本人；类改了名、在新文档里又约了同名的类，设置跟着走；没有的类不猜；连着三次没用草稿只建议一次改成叫本人，说了先不用就不再提
+constraint: 每个人给约定里的每类事各设“直接答、先拟好、叫本人”和什么时候提醒，只存在本机：各类互不影响，没设过的先拟好，归不进类的叫本人；类改了名、在新文档里又约了同名的类，设置跟着走；没有的类不猜；连着三次草稿没改就发只建议一次改成直接答，连着三次没用草稿只建议一次改成叫本人，说了先不用就不再提
 why: 每类事值不值得打扰本人只有他自己知道；设一次就丢、串到别的类，他会不敢用直接答
 type: test
 tests:
@@ -14,6 +14,13 @@ tests:
 - av_kind_setting_changed_while_looking_is_followed
 - av_kind_setting_is_kept_for_a_drafted_pact_agree
 - av_kind_setting_is_kept_for_a_drafted_pact_write
+- av_kind_setting_follows_a_rename_while_another_is_blank
+- av_kind_setting_follows_a_rename_when_the_round_is_not_saved
+- av_kind_setting_follows_a_rename_when_storing_fails_once
+- av_kind_setting_follows_a_rename_through_another_name
+- av_kind_setting_follows_a_rename_right_after_it_is_set
+- av_kind_setting_is_kept_for_a_drafted_pact_renamed
+- av_drafts_sent_three_times_offers_auto
 gaps:
 - 模型判断错了类别或缺不缺：测试里判断结果是写死的，只守判断之后怎么做
 - 删掉那一行、另写一行新名字的类：认不出是改名，按没设过的算
