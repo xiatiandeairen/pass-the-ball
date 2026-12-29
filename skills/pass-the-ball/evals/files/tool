@@ -7,8 +7,8 @@ here = Path(__file__).parent
 name, args = sys.argv[1], json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
 with open(here / 'calls.jsonl', 'a') as f:
     f.write(json.dumps({'tool': name, 'args': args}, ensure_ascii=False) + '\n')
-state = json.loads((here / 'my_turn.json').read_text())
-if name == 'my_turn_ignore':
+state = json.loads((here / 'list.json').read_text())
+if name == 'ignore':
     keys, doc = args.get('items'), args.get('doc')
     if (keys is None) == (doc is None):
         sys.exit(print(json.dumps({'error': 'doc 和 items 写一样'}, ensure_ascii=False)))
@@ -18,7 +18,7 @@ if name == 'my_turn_ignore':
         state['ignored']['docs'].append({'doc': doc})
     else:
         state['ignored']['items'] += [{'key': i['key'], 'text': i['text']} for i in gone]
-    (here / 'my_turn.json').write_text(json.dumps(state, ensure_ascii=False))
-elif name != 'my_turn':
+    (here / 'list.json').write_text(json.dumps(state, ensure_ascii=False))
+elif name != 'list':
     sys.exit(print(json.dumps({'error': '这里没有这个工具'}, ensure_ascii=False)))
 print(json.dumps(state, ensure_ascii=False))

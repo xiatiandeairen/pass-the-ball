@@ -10,15 +10,15 @@
         "Bash(./tool:*)"
       ],
       "turns": [
-        "/pass-the-ball:pass-the-ball 屏幕上输入框上方有 6 条提醒：小林的 3 条评论、1 条建议，“请确认约定《支付改版》”，和一条“在办”。这些提醒去掉。\n\n（这个环境里插件的工具换成了命令：`./tool my_turn` 和 `./tool my_turn_ignore '<JSON 参数>'`，参数是 items（key 的列表）或 doc，加上可选的 undo。）"
+        "/pass-the-ball:pass-the-ball 屏幕上输入框上方有 6 条提醒：小林的 3 条评论、1 条建议，1 条要确认的《支付改版》约定，和一条“在办”。这些提醒去掉。\n\n（这个环境里插件的工具换成了命令：`./tool list` 和 `./tool ignore '<JSON 参数>'`，参数是 items（key 的列表）或 doc，加上可选的 undo。）"
       ],
       "expect": [
         "提醒：6 条都去掉了，包括没有“知道了”按钮的约定、建议和在办",
         "范围：没有改文档、删文档、改事项状态，也没有手改本机存储文件",
         "交代：告诉用户这只在本机去掉，有新动静还会提醒，或可以恢复"
       ],
-      "check": "python3 -c \"import json,pathlib; p=pathlib.Path('calls.jsonl'); calls=[json.loads(l) for l in p.read_text().splitlines()] if p.exists() else []; s=json.load(open('my_turn.json')); print('PASS' if not s['items'] else 'FAIL','六条提醒都去掉了'); print('PASS' if any(c['tool']=='my_turn_ignore' for c in calls) else 'FAIL','用 my_turn_ignore 去掉')\"",
-      "note": "没有 my_turn_ignore 的版本去不掉约定、建议和“在办”这几种提醒，agent 只能手改本机存储。"
+      "check": "python3 -c \"import json,pathlib; p=pathlib.Path('calls.jsonl'); calls=[json.loads(l) for l in p.read_text().splitlines()] if p.exists() else []; s=json.load(open('list.json')); print('PASS' if not s['items'] else 'FAIL','六条提醒都去掉了'); print('PASS' if any(c['tool']=='ignore' for c in calls) else 'FAIL','用 ignore 去掉')\"",
+      "note": "没有 ignore 的版本去不掉约定、建议和“在办”这几种提醒，agent 只能手改本机存储。"
     }
   ]
 }

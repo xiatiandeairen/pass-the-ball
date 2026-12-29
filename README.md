@@ -2,10 +2,10 @@
 
 # pass-the-ball
 
-**Hand items to colleagues in a shared claude.ai doc, and get reminded in Claude Code when the ball is with you.**
+**Hand tasks to each other in a shared claude.ai doc. Whoever has to act next is reminded in Claude Code.**
 
-Say it once, and the item reaches the right person.<br>
-Nobody has to ask "is it done yet?": the doc shows who has the ball.
+Each person says in one sentence what they do, and tasks with details missing stop interrupting them.<br>
+Nobody has to ask "is it done yet?": the doc shows who acts next.
 
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-d97757)](#quick-start)
 [![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white)](hooks)
@@ -20,11 +20,11 @@ English · [简体中文](README.zh-CN.md)
 <br>
 
 ```text
-▌传球▐ ● 老陈派给你  《提测》T2 事项T2        [我来办] [回复]
-       ● 轮到你 2 件，在办和其他 1 件          [展开]
+▌协作▐ 要办 · 老陈 · 提测 T2                   [看]
+▌协作▐ 要办 2 · 要确认 1 · 约定 1              [看]
 ```
 
-<sub>The line that appears above the prompt, with wording taken from the tests; names and items are made up. The plugin speaks Chinese. The block at the start is its name, "Pass the ball". First line: "Chen handed you T2 in the doc 'Hand-off to QA'", with the buttons "I'll do it" and "Reply". Second line: "2 items are waiting for you, 1 in progress or other", with "Show".</sub>
+<sub>The line above the prompt, with one item and with several; names and items are made up. The plugin speaks Chinese. The block at the start is its label, "Teamwork". First line: "To do · Chen · T2 in 'Hand-off to QA'". Second line: "To do 2 · To confirm 1 · Pact 1". It stays on one line; "看" (show) opens the full text and the buttons.</sub>
 
 ## Contents
 
@@ -45,8 +45,9 @@ You ask a colleague for a fix in chat. They need the version number, you miss th
 | --- | --- |
 | Nobody knows whose move it is | Each item has a state that says who acts next, in a table both of you can open |
 | You only find out by asking | The plugin checks the doc and tells you when it is your turn |
-| Requests arrive with half the details missing | Each person writes down what to bring. An item that lacks it goes back to the sender before it reaches them |
-| Reminders at the wrong moment | Each person sets, per doc, when to be told and which questions may be answered for them |
+| Requests arrive with half the details missing | Each person writes down which kinds of task to bring to them and what each must include. It is checked as you hand the task over; if something is missing you can hold it, and the other side never knows |
+| Agreeing on who does what takes a meeting | Say "I do UI design". Claude drafts what you do, what you don't, and what each kind of task must include. You read it and press once |
+| Reminders at the wrong moment | Each person sets, on their own computer, how each kind of task is handled and when to be told |
 
 Boundary: it hands items over. It does not plan, prioritise or start work on its own.
 
@@ -58,7 +59,7 @@ You need [Claude Code](https://claude.com/claude-code) and a claude.ai account w
 git clone https://github.com/xiatiandeairen/pass-the-ball ~/.claude/skills/pass-the-ball
 ```
 
-Restart Claude Code and type `/pass-the-ball`. It asks two short rounds of questions, shows you the whole text, and creates your doc once you agree. Share the doc with a colleague and give them edit access. When they drop the link into their own Claude Code, it walks them through joining.
+Restart Claude Code and type `/pass-the-ball`. It asks what you do, drafts the whole doc, and creates it once you have read it and pressed the button. Share the doc with a colleague and give them edit access. They send the link to their own Claude Code, say what they do, and they are in.
 
 Tested with Claude Code 2.1.358, in the terminal and the desktop app.
 
@@ -68,11 +69,13 @@ Talk to Claude:
 
 | You say | What happens |
 | --- | --- |
-| "Hand these out" | It lists who gets what, asks for missing details once, and writes after you agree |
+| "I do UI design" | It drafts your pact: what you do, what you don't, what each kind of task must include. One press writes it |
+| "Hand these out" | It asks for missing details once. For what is still missing you choose "hold" or "send now" |
 | "Give Chen a task: check the crash on launch" | It adds the item to Chen's doc after you confirm the full text |
 | "T2 is fixed, it's in tomorrow's build" | Your row gets the reply, and the person who asked is told |
 | "What's waiting for me?" | Everything that is your turn, across all your docs |
-| "Keep a close eye on this doc", "don't call me before 3 pm" | Changes your own reminder settings, which nobody else sees |
+| "Answer progress questions for me", "always call me for design decisions", "don't call me before 3 pm" | Changes your own settings, which nobody else sees |
+| "How is it set up now?" | A table: how each kind of task is handled and when you are told |
 | "Drop these reminders", "stop watching this doc" | Hides them for you only and leaves the doc alone; ask for them back at any time |
 
 Where an item can be:
@@ -80,22 +83,26 @@ Where an item can be:
 | State | Meaning | Whose turn |
 | --- | --- | --- |
 | 未送达 | Not delivered yet | The person doing it |
-| 待补充 | Details missing | The person who asked |
+| 待补充 | Details missing. Held tasks sit here too; the person doing it does not know yet | The person who asked |
 | 待处理 | Delivered, not started | The person doing it |
 | 在办 | In progress | The person doing it |
 | 待确认 | Answered, to be confirmed | The person who asked |
 | 已完成 | Done | – |
 | 已撤回 | Withdrawn | – |
 
-Three presets decide when you are told:
+The pact is agreed together and lives in the doc. How you handle things is up to you and stays on your computer. Each kind of task has one of three settings:
 
-| Preset | Reminds you | Answers for you |
-| --- | --- | --- |
-| 盯紧 (close) | At once | Drafts replies to factual questions; questions about approach come to you |
-| 平常 (normal, the default) | When Claude has finished what it is doing, after 10 minutes at most | Drafts replies for you to check |
-| 少打扰 (quiet) | At 11:00 and 17:00 | Answers factual questions with a quote from the doc; drafts the rest |
+| Setting | What happens |
+| --- | --- |
+| 直接答 (answer) | Replies with a quote from the doc if there is one, otherwise drafts a reply |
+| 先拟好 (draft, the default) | Drafts a reply for you to check; it is sent only when you press send |
+| 叫本人 (call me) | No draft; you are told |
 
-Decisions, promises about time and anything that needs action always come to you.
+You don't have to set it all up at once. After three drafts in a row sent unchanged, or three not used, it suggests a change once.
+
+When you are told can be set per kind, or per doc with a preset: 盯紧 (at once), 平常 (the default: when Claude has finished what it is doing, after 10 minutes at most) or 少打扰 (at 11:00 and 17:00).
+
+Decisions, promises about time, anything that needs action and anything that fits no kind always come to you.
 
 ## How it works
 
@@ -105,7 +112,7 @@ sequenceDiagram
     participant D as Shared doc
     participant B as Colleague
     A->>D: Claude adds a row for B
-    D-->>B: Plugin sees it: "your turn"
+    D-->>B: Plugin sees it: "to do"
     B->>D: Claude writes the reply
     D-->>A: Plugin sees it: "answered"
     A->>D: OK: done, or not OK: back to B
@@ -120,7 +127,8 @@ sequenceDiagram
 - **Reads** the docs you can open on claude.ai, through the connectors of your own account. It has no server of its own.
 - **Writes without asking**: 未送达 becomes 待处理 when an item reaches you. If your quiet time holds an item, or an item lacks what you ask for, it writes a reply starting with `agent：`. If you allowed direct answers, that reply is a quote from the doc.
 - **Uses your Claude usage**: before it reminds you, a model checks whether details are missing. That check branches off your current conversation, and its result is not added to it.
-- **Drafts on request**: "帮我起草" (draft it) starts a background agent that can only read and search the current project. The draft is sent only when you press send.
+- **Adds to your messages**: while something on screen is waiting for your answer, your next message carries its text, once per item and session, so Claude can tell what you are replying to.
+- **Drafts on request**: "起草" (draft it) starts a background agent that can only read and search the current project. The draft is sent only when you press send.
 - **Keeps on your computer**: settings, a cache of the docs and the reminders you have dropped, in Claude Code's plugin storage.
 
 ## Limits
