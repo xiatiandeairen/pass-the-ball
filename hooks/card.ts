@@ -43,6 +43,9 @@ export const cardIn = (input: Record<string, unknown>, was?: Terms): Draft | str
   if (card.kinds.some(k => !k.name || !k.bring)) return 'kinds 每一项都要有 name（哪类事）和 bring（要带什么）'
   if (card.kinds.length > MAX_KINDS) return `事情最多 ${MAX_KINDS} 类，把相近的合起来`
   if (new Set(card.kinds.map(k => k.name)).size < card.kinds.length) return '有两类事的名字一样，合成一类或换个名字'
+  const from = card.kinds.map(k => k.was || k.name)
+  const twice = from.find((x, i) => from.indexOf(x) < i)
+  if (twice) return `“${twice}”只能由一类接着用：拆成两类时，一类写 was: “${twice}”，另一类起个新名字、不写 was`
   const strange = card.kinds.find(k => k.was && !was?.kinds.some(x => x.name === k.was))
   if (strange) return `原来没有“${strange.was}”这类事，was 要照抄原来的名字`
   return [card.duty, card.not, ...card.kinds.flatMap(k => [k.name, k.bring])].map(faultIn).find(Boolean) ?? card

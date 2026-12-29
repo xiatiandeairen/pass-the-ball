@@ -58,6 +58,8 @@ export type Doc = {
   owner?: { name?: string; id?: string; isSelf?: boolean }
   rows: Row[]
   pacts: Pact[]
+  /** 我那几类事各在哪一行、上次叫什么。名字清空了也记着，重新填上时才认得出是改名。 */
+  kindNames?: Record<string, string>
   /** 约定还是以前的一张表，新的两张还没有。 */
   hasOldPact?: boolean
   /** 等我确认的约定，第一次看到是什么时候。 */
@@ -227,7 +229,7 @@ const dealsOf = (d: Doc, page: Page, now: number): Doc['deals'] => {
 
 export const applyPage = (d: Doc, page: Page, now: number): Doc => {
   const pactSeen = Object.fromEntries(page.pacts.filter(p => isMyPact(p) && !isConfirmed(p)).map(p => [pactId(p), d.pactSeen[pactId(p)] ?? now]))
-  const base = { ...d, pactSeen, deals: dealsOf(d, page, now), sections: page.sections, proposals: batchOf(d, page), rev: page.rev, owner: page.owner ?? d.owner, pacts: page.pacts, hasOldPact: page.hasOldPact && page.pactTables.length === 0 }
+  const base = { ...d, pactSeen, deals: dealsOf(d, page, now), sections: page.sections, proposals: batchOf(d, page), rev: page.rev, owner: page.owner ?? d.owner, pacts: page.pacts, kindNames: { ...d.kindNames, ...Object.fromEntries((myPact({ ...d, pacts: page.pacts })?.kinds ?? []).map(k => [k.id, k.name.text])) }, hasOldPact: page.hasOldPact && page.pactTables.length === 0 }
   // 表头被改坏时一行都读不到。这不等于事情没了：记忆留着，等认得出再比较。
   if (!page.hasTable) return { ...base, rows: [], isTableLost: page.isMisnamed || d.isTableLost || d.rows.length > 0 }
 
@@ -314,8 +316,10 @@ export const applyComments = (d: Doc, news: Utterance[]): Doc => {
   const deals = { ...d.deals }
   const hear = (thread: string) => {
     const p = d.pacts.find(x => !isMyPact(x) && x.threads.includes(thread))
-    const [key, deal] = p ? [dealKey(d.pacts, p), deals[dealKey(d.pacts, p)]] : []
-    if (key && deal) deals[key] = { ...deal, heard: deal.next?.text ?? deal.text }
+    if (!p) return
+    const [key, deal] = [dealKey(d.pacts, p), deals[dealKey(d.pacts, p)]]
+    // 还没记过的是刚写的新约定：我评论时看到的就是它。
+    deals[key] = deal ? { ...deal, heard: deal.next?.text ?? deal.text } : { text: '', heard: dealText(p) }
   }
   const live = [...d.rows.filter(r => r.state.text !== '已完成' && r.state.text !== '已撤回'), ...d.pacts, ...d.sections]
   for (const u of news) {
@@ -343,13 +347,11 @@ export const applyComments = (d: Doc, news: Utterance[]): Doc => {
 }
 
 /** 类名改了、还是原来那一行的：设置要跟着走。 */
-export const renamedIn = (old: Doc | undefined, d: Doc): [string, string][] => {
-  const [was, now] = [old && myPact(old), myPact(d)]
-  return (was?.kinds ?? []).flatMap((k): [string, string][] => {
-    const same = now?.kinds.find(x => x.id === k.id)
-    return same && same.name.text !== k.name.text && !now?.kinds.some(x => x.name.text === k.name.text) ? [[k.name.text, same.name.text]] : []
+export const renamedIn = (old: Doc | undefined, d: Doc): [string, string][] =>
+  (myPact(d)?.kinds ?? []).flatMap((k): [string, string][] => {
+    const was = old?.kindNames?.[k.id]
+    return was && was !== k.name.text ? [[was, k.name.text]] : []
   })
-}
 
 const whole = (s: string) => quoted(s, Infinity)
 const noAgent = (s: string) => whole(s.replace(BY_AGENT, ''))

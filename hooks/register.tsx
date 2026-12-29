@@ -7,7 +7,7 @@ import { createDoc, EDITS, HOLDS, sourceText, specOf, specText } from './create'
 import { accountOf, addTask, cardOf, changeState, clockText, commentOnCard, confirmPact, dateText, isNotConnected, listDocs, lookAtMyPact, lookForTask, openDoc, refresh, replyTo, reviseMyPact, textOfDoc, troubled, whyNoEdit, writeMyPact } from './docs'
 import { DRAFTING_MS, isDrafter, startDraft, takeDraft } from './draft'
 import { isHeld, needsRush, judge, wasAnswered, wasReturned, type Batch, type Look, type Verdict } from './look'
-import { changeSettings, distrust, howOf, ignoreDoc, inheritKinds, isIgnored, NO_SETTINGS, PRESETS, renameKinds, settingOf, type Settings, settingText, waitOf } from './settings'
+import { changeSettings, distrust, howOf, ignoreDoc, inheritKinds, isIgnored, needsKind, NO_SETTINGS, PRESETS, renameKinds, settingOf, type Settings, settingText, waitOf } from './settings'
 import { BY_AGENT, IN_PERSON, KEPT, TERMS, type Pact, type Page, type Row, type State } from './table'
 import { askerOf, findRow, freshOf, isActive, isConfirmed, isMineRow, isMyPact, isOnlyLack, isReplyFree, itemsOf, myPact, newDoc, pactKey, renamedIn, SHAPE, TALK_END, talkText, waitNote, wordsIn, type Doc, type Fresh } from './turn'
 import { cut, faultIn, lineOf, MAX_TEXT, quoted } from './words'
@@ -177,7 +177,7 @@ const kindsIn = (d: Doc | undefined) => {
 /** 还要先看一眼的新事。对方要过本人的不再看；归不进类、也没有“马上叫我”的，没什么可看，直接叫我。 */
 const freshIn = (box: Box, looks: Look[], settings: Settings): Fresh[] =>
   Object.values(box.docs).flatMap(freshOf).map(f => (wasReturned(looks, f.uid) ? { ...f, canReturn: false } : f)).filter(f =>
-    !isIgnored(settings, f.slug) && !wasAnswered(looks, f) && (f.kinds.some(k => f.canReturn || howOf(settings, f.slug, k.name) !== 'me') || Boolean(settingOf(settings, f.slug).urgent)))
+    !isIgnored(settings, f.slug) && !wasAnswered(looks, f) && (f.kinds.some(k => f.canReturn || needsKind(settings, f.slug, k.name)) || Boolean(settingOf(settings, f.slug).urgent)))
 
 /** 还没看完、先不告诉我的新事。 */
 const heldIn = (box: Box, looks: Look[], settings: Settings, now: number) => new Set(isBlind ? [] : freshIn(box, looks, settings).filter(f => isHeld(looks, f.key, now)).map(f => f.key))
@@ -186,6 +186,9 @@ const heldIn = (box: Box, looks: Look[], settings: Settings, now: number) => new
 const dismissalOf = (i: Item) => (i.said === undefined ? i.key : `${i.key}\n${i.said}`)
 
 const lookKeyOf = (i: Item) => i.key.replace(/\/[^/]*$/, '')
+
+/** 这件是哪类事。对方补齐再派、点了“找本人”的，这一次没再看过，照上次认出来的算。 */
+const kindOfItem = (looks: Look[], i: Item) => (looks.find(l => l.key === lookKeyOf(i)) ?? looks.filter(l => l.kind && i.key.startsWith(`${l.uid}/`)).at(-1))?.kind
 
 /** 把看过的结果加到正文后面：能答的，带上草稿，或说文档里没写。 */
 const dress = (i: Item, look: Look | undefined, settings: Settings, now: number): Item => {
@@ -242,7 +245,7 @@ async function view($: EngineInterface, box: Box): Promise<{ shown: Item[]; wait
     .sort((a, b) => Number(isUrgent(b)) - Number(isUrgent(a)) || KINDS[a.kind].order - KINDS[b.kind].order || b.at - a.at)
   const all = live.filter(i => !keys.includes(dismissalOf(i)))
   const waiting = all.flatMap(item => {
-    const wait = KINDS[item.kind].isNews && !box.notified.includes(item.key) ? waitOf(settings, item.slug, item.kind === 'ask' ? find(item)?.kind : undefined, item.at, isUrgent(item), isAny, now) : undefined
+    const wait = KINDS[item.kind].isNews && !box.notified.includes(item.key) ? waitOf(settings, item.slug, item.kind === 'ask' ? kindOfItem(looks, item) : undefined, item.at, isUrgent(item), isAny, now) : undefined
     return wait ? [{ item, ...wait }] : []
   })
   return { shown: all.filter(i => !waiting.some(w => w.item === i)).map(i => (isUrgent(i) ? { ...i, isUrgent: true } : i)), waiting, dismissed: live.filter(i => keys.includes(dismissalOf(i))) }
@@ -340,7 +343,11 @@ async function fetchRound($: EngineInterface, box: Box, version: number, now: nu
     next = { at: now, busyUntil: 0, okAt: now, fails: 0, docs, notified: box.notified }
     for (const d of Object.values(docs)) {
       const renamed = renamedIn(box.docs[d.slug], d)
-      if (renamed.length > 0) await amend<Settings>($, settingsKey(), (old = NO_SETTINGS) => renameKinds(old, d.slug, renamed))
+      if (renamed.length === 0) continue
+      await amend<Settings>($, settingsKey(), (old = NO_SETTINGS) => renameKinds(old, d.slug, renamed))
+      // 看过的事记的是旧类名，一起改：之后点“找本人”、数连着几次，都按现在的名字算。
+      const nameNow = (l: Look) => (l.slug === d.slug ? renamed.find(([from]) => from === l.kind)?.[1] : undefined)
+      await amend<Look[]>($, looksKey(), (old = []) => (old.some(nameNow) ? old.map(l => ({ ...l, kind: nameNow(l) ?? l.kind })) : undefined))
     }
   } catch (err) {
     next = { ...box, at: now, busyUntil: 0, fails: box.fails + 1, error: reasonOf(err) }
@@ -449,8 +456,9 @@ async function lookAtFresh($: EngineInterface, box: Box, now: number): Promise<b
       const canAnswer = v.quote && v.isForMe === false && f.isReplyBlank && howOf(settings, f.slug, v.kind) === 'auto'
       const act = v.missing.length > 0 ? { to: '待补充' as const, reply: replyOf(v.missing), patch: { result: 'returned' as const, missing: v.missing } }
         : canAnswer ? { to: '待确认' as const, reply: `${BY_AGENT}${v.quote}`, patch: { fate: 'auto' as const, fateAt: now } } : undefined
-      // 判断要好几秒，这期间可能说了不看这份。
-      if (!act || isIgnored(await loadSettings($), f.slug)) continue
+      // 判断要好几秒，这期间可能说了不看这份，或这类改成了不直接答。
+      const latest = await loadSettings($)
+      if (!act || isIgnored(latest, f.slug) || (act.to === '待确认' && howOf(latest, f.slug, v.kind) !== 'auto')) continue
       const isStill = (r: Row) => isMineRow(r) && r.state.text === '未送达' && r.topic.text === f.topic && r.reply.isBlank
       // 先记再写：写成了却没收到回音，或拖到超时之后才写成，也要让我看到替我答过。确定没写才划掉。
       const isAnswer = act.to === '待确认'
@@ -642,7 +650,11 @@ async function planTask($: EngineInterface, input: Record<string, unknown>): Pro
   const strange = missing.find(w => !kind?.bring.includes(w))
   if (strange) return kind ? `missing 要逐字照抄“${kind.name}”要带的：${kind.bring}。里面没有“${strange}”` : 'missing 只能写某一类事要带的，先写对 kind'
   const place = d.isOwner ? `《${d.title}》` : `${nameOf(d)}的《${d.title}》`
-  const write = (state: State, reply: string | undefined, done: string) => async () => ((await inTime($, addTask($, d, { doer, topic, state, reply }, await $.clock.now()))) ? { done, link: d.url } : CHANGED)
+  const write = (state: State, reply: string | undefined, done: string) => async () => {
+    const isAdded = await inTime($, addTask($, d, { doer, topic, state, reply }, await $.clock.now()))
+    if (isAdded === 'out') return { error: `这件事已经派给${name}了，收不回来先留着。要停下就撤回那一行`, link: d.url }
+    return isAdded ? { done, link: d.url } : CHANGED
+  }
   const lack = missing.join('、')
   const text = [`加到${place}，派给${name}？`, `事项：${topic}${kind ? `\n哪类事：${kind.name}（要带：${kind.bring}）` : ''}`]
   if (!lack) return { text: text.join('\n\n'), choices: [{ label: '加上', write: write('未送达', undefined, `加上了，${name}会收到`) }] }
@@ -714,7 +726,7 @@ async function planPact($: EngineInterface, input: Record<string, unknown>): Pro
       label: '写上',
       write: async () => {
         if (card && !(await inTime($, writeMyPact($, d, card, seen)))) return CHANGED
-        const kept = card && !was ? await inherit($, d.slug, card.kinds.map(k => k.name)) : ''
+        const kept = card && !(mine && isConfirmed(mine)) ? await inherit($, d.slug, card.kinds.map(k => k.name)) : ''
         const told = d.isOwner ? '' : `，${owner}会收到`
         if (!talk) return { done: `写上了${told}${kept}`, link: d.url }
         try {
@@ -833,6 +845,8 @@ async function agree($: EngineInterface, item: Item) {
     // 设过的不再问。
     if (isDone && !(await loadSettings($)).docs[item.slug]) choosing = item.slug
     if (!isDone) toast($, `没改成：${item.where}的约定刚被改过，看一眼最新内容再点`)
+    const kept = isDone ? await inherit($, d.slug, (myPact(d)?.kinds ?? []).map(k => k.name.text)) : ''
+    if (kept) toast($, `约定确认了${kept}`)
   } catch (err) {
     toast($, `没改成：${reasonOf(err)}`)
     return

@@ -3,7 +3,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import { cellAt, isSameCard, termsOf, type Draft, type Spot, type Terms } from './card'
-import { BY_HEADER, CONFIRMED, LANDMARKS, plainText, readPage, tablesIn, withKinds, type Pact, type Page, type Row, type State, type Table } from './table'
+import { BY_AGENT, BY_HEADER, CONFIRMED, KEPT, LANDMARKS, plainText, readPage, tablesIn, withKinds, type Pact, type Page, type Row, type State, type Table } from './table'
 import { applyComments, applyPage, findRow, isOneLine, isActive, isConfirmed, isListening, isMyPact, newDoc, settle, type Doc, type Trouble, type Utterance } from './turn'
 import { quoted } from './words'
 
@@ -323,24 +323,34 @@ export async function lookForTask($: EngineInterface, d: Doc, who: string): Prom
   return { doer: { id, name }, pact: pacts.find(p => p.who.mentions[0]?.id === id) }
 }
 
-/** 加一件事，写在没完成的后面、办完的前面。同事的文档换了主人就不写。同一件已经在表里、还没办完的，就算加好了。 */
-export async function addTask($: EngineInterface, d: Doc, { doer, topic, state, reply }: { doer: Person; topic: string; state: State; reply?: string }, now: number): Promise<boolean> {
+/** 加一件事，写在没完成的后面、办完的前面。同事的文档换了主人就不写。同一件已经在表里、还没办完的，不另加一行：还停在“待补充”的改成这次要的样子；对方已经收到了、这次却要先留着，返回 'out'。 */
+export async function addTask($: EngineInterface, d: Doc, { doer, topic, state, reply }: { doer: Person; topic: string; state: State; reply?: string }, now: number): Promise<boolean | 'out'> {
   const isOver = (r: Row) => r.state.text === '已完成' || r.state.text === '已撤回'
   const isByMe = (r: Row) => r.by.mentions[0]?.isSelf ?? (d.isOwner && !r.by.text)
-  const isThere = ({ rows }: Page) => rows.some(r => r.topic.text === topic && !isOver(r) && isByMe(r) && r.who.mentions[0]?.id === doer.id)
-  let isAlready = false
+  const same = ({ rows }: Page) => rows.find(r => r.topic.text === topic && !isOver(r) && isByMe(r) && r.who.mentions[0]?.id === doer.id)
+  // 回复格里只有“缺什么”的才能换掉，别的话是人写的，留着。
+  const isLack = (r: Row) => r.reply.isBlank || (r.reply.isPlain && [KEPT, BY_AGENT, '缺'].some(x => r.reply.text.startsWith(x)))
+  const isAsAsked = (r: Row) => (state === '待补充' ? r.state.text === state && (r.reply.text === reply || !isLack(r)) : r.state.text !== '待补充')
+  let already: Row | undefined
   const isDone = await rewrite($, d, async page => {
-    isAlready = isThere(page)
+    already = same(page)
     const table = page.tables.find(t => t.heads.includes(BY_HEADER)) ?? (d.isOwner ? page.tables[0] : undefined)
-    if (isAlready || !table || page.isPartial || (!d.isOwner && (page.owner ?? d.owner)?.id !== doer.id)) return undefined
+    if (already) {
+      if (isAsAsked(already) || already.state.text !== '待补充') return undefined
+      return [await pickOp($, d.slug, already.state, state, page.rev), ...textOps(already.time, dateText(now), page.rev), ...(isLack(already) ? textOps(already.reply, reply ?? '补齐了', page.rev) : [])]
+    }
+    if (!table || page.isPartial || (!d.isOwner && (page.owner ?? d.owner)?.id !== doer.id)) return undefined
     const rows = page.rows.filter(r => r.table === table.id)
     const no = Math.max(0, ...page.rows.map(r => Number(/^T(\d+)$/i.exec(r.no)?.[1] ?? 0))) + 1
     const cells: Record<string, Op> = { 编号: text(`T${no}`), 事项: text(topic), [BY_HEADER]: { type: 'mention', user: 'me' }, 谁办: { type: 'mention', user: doer.id }, 状态: await pickedIn($, d.slug, table, state), ...(reply ? { 回复: text(reply) } : {}), 最近更新: text(dateText(now)) }
     const last = rows.filter(r => r.state.text && !isOver(r)).at(-1)
     const near = last ?? rows.find(isOver)
     return [{ op: 'insert', target: { kind: 'blocks', ids: [near?.id ?? table.id] }, side: last ? 'after' : near ? 'before' : 'end', source: rowsOf(table, [cells]) }]
-  }, isThere)
-  return isDone || isAlready
+  }, page => {
+    const row = same(page)
+    return row !== undefined && isAsAsked(row)
+  })
+  return isDone || (already !== undefined && (isAsAsked(already) || 'out'))
 }
 
 /** 把约定里我那行标成已确认；内容和我看到的不一样了就不标。 */

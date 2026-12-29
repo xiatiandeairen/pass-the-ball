@@ -28,6 +28,12 @@ tests:
 - av_add_task_refused_no_kind
 - av_add_task_refused_made_up_lack
 - av_add_task_refused_lack_without_kind
+- av_same_task_again_kept_then_sent_anyway
+- av_same_task_again_kept_then_filled_in
+- av_same_task_again_returned_then_filled_in
+- av_same_task_again_kept_and_someone_wrote
+- av_same_task_again_kept_twice_with_other_lack
+- av_same_task_again_cannot_be_held_once_delivered
 update_when: 事项表的表头变了，或允许在同事的文档里派给第三个人
 gaps:
 - 真 claude.ai 文档的返回和测试里的假文档不一样：表格、评论、下拉框的格式变了，测试照样过

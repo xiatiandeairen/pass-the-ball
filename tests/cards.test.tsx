@@ -2,7 +2,7 @@
 import { expect, test, type Engine } from 'claude-code/testing'
 
 import type { Setting } from '../hooks/settings'
-import { buttons, click, comment, doc, edit, type FakeDoc, type FakeKind, type FakePact, type FakeRow, head, kindsOf, lines, START, world } from './fake'
+import { buttons, click, comment, doc, edit, type FakeDoc, type FakeKind, type FakePact, type FakeRow, head, kindsOf, lines, START, world, xmlOf } from './fake'
 
 const HOUR = 3_600_000
 const row = (no: string, by: string, who: string, state: string, reply = ''): FakeRow => ({ no, topic: `事项${no}`, by, who, state, reply })
@@ -313,4 +313,137 @@ test('av_created_doc_has_no_you_or_me', async ($, on) => {
   await call($, 'create_doc', { title: '和小林协作', said: '做开发', duty: '开发', not: '需求（找产品）', kinds: [BUG], holds: 'content', edits: 'sections' })
   expect(docs[0]!.body).toBeTruthy()
   expect(docs[0]!.body).not.toMatch(/[你我]/)
+})
+
+// 审查查出来的几处，各留一条
+const SENT = { ...TASK, missing: [] }
+// 已经留着、或被退回的同一件，再派就是真的派出去：不另加一行，也不说假话
+for (const [name, was, more, answer, state, reply] of [
+  ['kept_then_sent_anyway', '先留着：缺复现步骤', TASK, '现在就派', '未送达', '按现有信息派出，还缺：复现步骤'],
+  ['kept_then_filled_in', '先留着：缺复现步骤', SENT, '加上', '未送达', '补齐了'],
+  ['returned_then_filled_in', 'agent：缺复现步骤', SENT, '加上', '未送达', '补齐了'],
+  ['kept_and_someone_wrote', '小王：等一下，在问', SENT, '加上', '未送达', '小王：等一下，在问'],
+  ['kept_twice_with_other_lack', '先留着：缺 App 版本', TASK, '先留着', '待补充', '先留着：缺复现步骤'],
+] as const) test(`av_same_task_again_${name}`, async ($, on) => {
+  const d = theirs([pact('@老陈')], { ...row('T1', '@我', '@老陈', '待补充', was), topic: TASK.topic })
+  const { clock, net } = world(on, [d])
+  await $.session.start(START)
+  await clock.advance(16_000)
+  net.answer = answer
+  expect((await call($, 'add_task', more)).done).toBeTruthy()
+  expect(d.rows.map(r => [r.state, r.reply])).toEqual([[state, reply]])
+})
+test('av_same_task_again_cannot_be_held_once_delivered', async ($, on) => {
+  const d = theirs([pact('@老陈')], { ...row('T1', '@我', '@老陈', '待处理'), topic: TASK.topic })
+  const { clock, net } = world(on, [d])
+  await $.session.start(START)
+  await clock.advance(16_000)
+  net.answer = '先留着'
+  const said = await call($, 'add_task', TASK)
+  expect(said.done).toBeUndefined()
+  expect(said.error).toContain('已经派给老陈了')
+  expect(d.rows.map(r => r.state)).toEqual(['待处理'])
+})
+// 两类都说是从同一类改来的，写进去会少一类：当场说清楚
+for (const [name, kinds] of [
+  ['same_was', [{ name: '修线上 bug', was: '修 bug', bring: '日志' }, { name: '修测试 bug', was: '修 bug', bring: '步骤' }]],
+  ['was_and_old_name', [{ name: '修线上 bug', was: '修 bug', bring: '日志' }, { name: '修 bug', bring: '步骤' }]],
+] as const) test(`av_pact_line_refused_split_with_${name}`, async ($, on) => {
+  const { clock, log } = world(on, [theirs([pact('@老陈'), pact('@我')])])
+  await $.session.start(START)
+  await clock.advance(16_000)
+  expect((await call($, 'write_pact', { doc: '协作', kinds })).error).toContain('was')
+  expect([log.dialogs, log.writes]).toEqual([[], 0])
+})
+// 几类一起改名、改成以前用过的名字、先清空再打：设置都跟着那一行走，不会让叫本人的变成直接答
+for (const [name, had, steps, left] of [
+  ['in_a_chain', { 问进度: { how: 'auto' }, 定方案: { how: 'me' } }, [['问数据', '问进度']], { 问数据: { how: 'auto' }, 问进度: { how: 'me' } }],
+  ['onto_a_stale_name', { 定方案: { how: 'me' }, 问排期: { how: 'auto' } }, [['问进度', '问排期']], { 问排期: { how: 'me' } }],
+  ['unset_onto_a_stale_name', { 问排期: { how: 'auto' } }, [['问进度', '问排期']], {}],
+  ['after_clearing_it', { 定方案: { how: 'me' } }, [['问进度', ''], ['问进度', '问排期']], { 问排期: { how: 'me' } }],
+] as [string, Setting['kinds'], string[][], object][]) test(`av_kind_setting_follows_a_rename_${name}`, async ($, on) => {
+  const d = asked()
+  const { clock, log } = world(on, [d], set(had))
+  await $.session.start(START)
+  await clock.advance(16_000)
+  for (const names of steps) {
+    names.forEach((x, i) => { kindsOf(d.pacts![0]!)[i]!.name = x })
+    d.rev += 1
+    await clock.advance(16_000)
+  }
+  expect(docsIn(log.stored)['协作']!.kinds).toEqual(left as never)
+})
+// 代答之后类改了名，对方再点“找本人”：收回的是现在这个名字的直接答
+test('av_answer_asker_wants_me_after_a_rename', async ($, on) => {
+  const d = asked(row('T1', '@小李', '@我', '未送达'))
+  const { clock, log, net } = world(on, [d], set({ 问进度: { how: 'auto' } }))
+  net.says = { T1: FACT }
+  await $.session.start(START)
+  await clock.advance(30_000)
+  expect(d.rows[0]!.state).toBe('待确认')
+  kindsOf(d.pacts![0]!)[0]!.name = '问排期'
+  d.rev += 1
+  await clock.advance(16_000)
+  edit(d, 'T1', { state: '未送达', reply: '找本人' })
+  await clock.advance(16_000)
+  expect(docsIn(log.stored)['协作']!.kinds).toEqual({ 问排期: { how: 'draft' } })
+})
+// 判断的那几秒里改成了叫本人：按改过的来，不代答
+test('av_kind_setting_changed_while_looking_is_followed', async ($, on) => {
+  const d = asked(row('T1', '@小李', '@我', '未送达'))
+  const { clock, log, net } = world(on, [d], set({ 问进度: { how: 'auto' } }))
+  net.says = { T1: FACT }
+  // 在另一个窗口里改的
+  let save: ((key: string, value: unknown) => unknown) | undefined
+  net.onStore = (_key, _value, put) => { save = put }
+  net.onAsk = () => save!('settings:guest', set({ 问进度: { how: 'me' } })['settings:guest'])
+  await $.session.start(START)
+  await clock.advance(40_000)
+  expect(log.asked.length).toBe(1)
+  expect([d.rows[0]!.state, d.rows[0]!.reply]).toEqual(['待处理', ''])
+})
+// 文档主人替我起草的约定，点“可以”或自己改一改再交：同名的类一样沿用以前设过的
+for (const how of ['agree', 'write']) test(`av_kind_setting_is_kept_for_a_drafted_pact_${how}`, async ($, on) => {
+  const next: FakeDoc = { ...doc('新的', false, []), pacts: [pact('@老陈'), pact('@我', [PLAN], '未确认')] }
+  const { clock, log } = world(on, [asked(), next], set({ 定方案: { how: 'me' } }))
+  await $.session.start(START)
+  await clock.advance(30_000)
+  if (how === 'agree') await click($, '可以')
+  else await call($, 'write_pact', { doc: '新的', duty: '开发，含会议' })
+  await clock.advance(1_000)
+  expect(next.pacts![1]!.confirm).toBe('已确认')
+  expect(docsIn(log.stored)['新的']!.kinds).toEqual({ 定方案: { how: 'me' } })
+})
+// U5 插件还没扫到那张新约定，文档主人就在网页上评论了：也算看过
+test('av_pact_news_quiet_when_commented_before_seen', async ($, on) => {
+  const d = mine([pact('@我')])
+  const { clock } = world(on, [d])
+  await $.session.start(START)
+  await clock.advance(26_000)
+  d.pacts!.push(pact('@小赵'))
+  d.rev += 1
+  xmlOf(d)
+  comment(d, '@小赵', '我', '看过了', true)
+  await clock.advance(120_000)
+  expect(await lines($)).toEqual([])
+})
+// 某类单独设了马上叫：都设成叫本人时也要先认出是哪类；对方点过“找本人”的照样算那一类
+test('av_kind_when_works_even_if_all_kinds_call_me', async ($, on) => {
+  const d = asked(row('T1', '@小李', '@我', '未送达', '按现有信息派出，还缺：版本'))
+  const { clock, log, net } = world(on, [d], { 'settings:guest': { docs: { 协作: { when: ['23:59'], kinds: { 问进度: { how: 'me', when: 'now' }, 定方案: { how: 'me' } } } } } })
+  net.says = { T1: { kind: '问进度', mine: true } }
+  await $.session.start(START)
+  await clock.advance(30_000)
+  expect(log.notices).toEqual(['要办 · 小李 · 协作 T1'])
+})
+test('av_kind_when_still_works_after_asker_wants_me', async ($, on) => {
+  const d = asked(row('T1', '@小李', '@我', '未送达'))
+  const { clock, log, net } = world(on, [d], { 'settings:guest': { docs: { 协作: { when: ['23:59'], kinds: { 问进度: { how: 'auto', when: 'now' } } } } } })
+  net.says = { T1: FACT }
+  await $.session.start(START)
+  await clock.advance(30_000)
+  expect([d.rows[0]!.state, log.notices]).toEqual(['待确认', []])
+  edit(d, 'T1', { state: '未送达', reply: '找本人' })
+  await clock.advance(30_000)
+  expect(log.notices).toEqual(['要办 · 小李 · 协作 T1'])
 })

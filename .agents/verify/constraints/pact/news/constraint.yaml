@@ -9,6 +9,7 @@ tests:
 - av_pact_news_not_claimed_when_nothing_changed
 - av_pact_news_gone_after_i_comment
 - av_pact_news_comes_back_only_when_changed_again
+- av_pact_news_quiet_when_commented_before_seen
 update_when: 约定表的列或“已确认”这个词变了
 gaps:
 - 真 claude.ai 文档的返回和测试里的假文档不一样：表格、评论、下拉框的格式变了，测试照样过

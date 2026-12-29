@@ -40,18 +40,21 @@ export const settingOf = (s: Settings, slug: string): Setting => s.docs[slug] ??
 const kindOf = (s: Setting, kind?: string): KindSetting => (kind !== undefined && s.kinds && Object.hasOwn(s.kinds, kind) ? s.kinds[kind]! : {})
 /** 这类事怎么处理。归不进类的叫本人；没设过的先拟好。 */
 export const howOf = (s: Settings, slug: string, kind?: string): Handling => (kind ? (kindOf(settingOf(s, slug), kind).how ?? 'draft') : 'me')
+/** 要先认出是哪类事，才知道怎么处理、什么时候叫：不是一律叫本人，或单独设了时间。 */
+export const needsKind = (s: Settings, slug: string, kind: string) => howOf(s, slug, kind) !== 'me' || kindOf(settingOf(s, slug), kind).when !== undefined
 const setKind = (s: Settings, slug: string, kind: string, change: KindSetting): Settings => {
   const old = settingOf(s, slug)
   return { ...s, docs: { ...s.docs, [slug]: { ...old, kinds: { ...old.kinds, [kind]: { ...kindOf(old, kind), ...change } } } } }
 }
 /** 直接答错了：这类退回先拟好。本来就不是直接答的，不用改。 */
 export const distrust = (s: Settings, slug: string, kind: string): Settings | undefined => (howOf(s, slug, kind) === 'auto' ? setKind(s, slug, kind, { how: 'draft' }) : undefined)
-/** 类改了名字，设置跟着走。没有要改的就返回空。 */
+/** 类改了名字，设置跟着走，几类一起改也各跟各的；新名字以前留下的设置不算数。没有要改的就返回空。 */
 export const renameKinds = (s: Settings, slug: string, renamed: [string, string][]): Settings | undefined => {
   const kinds = s.docs[slug]?.kinds
-  const moved = renamed.filter(([from]) => kinds && Object.hasOwn(kinds, from))
-  if (!kinds || moved.length === 0) return undefined
-  return { ...s, docs: { ...s.docs, [slug]: { ...settingOf(s, slug), kinds: Object.fromEntries(Object.entries(kinds).map(([k, v]) => [moved.find(([from]) => from === k)?.[1] ?? k, v])) } } }
+  if (!kinds || !renamed.flat().some(name => Object.hasOwn(kinds, name))) return undefined
+  const rest = Object.entries(kinds).filter(([k]) => !renamed.flat().includes(k))
+  const moved = renamed.flatMap(([from, to]) => (Object.hasOwn(kinds, from) ? [[to, kinds[from]!] as const] : []))
+  return { ...s, docs: { ...s.docs, [slug]: { ...settingOf(s, slug), kinds: Object.fromEntries([...rest, ...moved]) } } }
 }
 /** 刚在一份新文档里定了约定：同名的类，照我在别的文档里设过的来。已经设过的不动；没有可沿用的返回空。 */
 export const inheritKinds = (s: Settings, slug: string, names: string[]): Settings | undefined => {

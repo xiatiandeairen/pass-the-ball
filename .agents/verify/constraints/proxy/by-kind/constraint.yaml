@@ -7,6 +7,13 @@ tests:
 - av_kind_setting_follows_a_rename
 - av_kind_setting_is_kept_for_a_new_doc
 - av_drafts_not_used_three_times_offers_me
+- av_kind_setting_follows_a_rename_in_a_chain
+- av_kind_setting_follows_a_rename_onto_a_stale_name
+- av_kind_setting_follows_a_rename_unset_onto_a_stale_name
+- av_kind_setting_follows_a_rename_after_clearing_it
+- av_kind_setting_changed_while_looking_is_followed
+- av_kind_setting_is_kept_for_a_drafted_pact_agree
+- av_kind_setting_is_kept_for_a_drafted_pact_write
 gaps:
 - 模型判断错了类别或缺不缺：测试里判断结果是写死的，只守判断之后怎么做
 - 删掉那一行、另写一行新名字的类：认不出是改名，按没设过的算

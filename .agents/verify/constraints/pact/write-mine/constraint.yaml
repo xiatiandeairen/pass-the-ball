@@ -20,6 +20,8 @@ tests:
 - av_pact_write_after_someone_else_changed_theirs
 - av_pact_write_after_only_a_task_moved
 - av_pact_kinds_change_row_by_row
+- av_pact_line_refused_split_with_same_was
+- av_pact_line_refused_split_with_was_and_old_name
 update_when: 两张约定表的表头变了
 gaps:
 - 真 claude.ai 文档的返回和测试里的假文档不一样：表格、评论、下拉框的格式变了，测试照样过
