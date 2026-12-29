@@ -78,6 +78,8 @@ export type Doc = {
   stillAt?: number
   /** 整理过、没整理成的那一版，变了再试。 */
   triedRev?: number
+  /** 哪一版整理时写不进去。 */
+  deniedRev?: number
   gone: Gone[]
   threads: Thread[]
   seq: number
@@ -242,6 +244,7 @@ export const applyPage = (d: Doc, page: Page, now: number): Doc => {
   const { rows } = page
   const seen: Doc['seen'] = {}
   const matched = new Set<string>()
+  const moved = new Set<string>()
   let gone = d.gone
   // 先按行 id 认。这一行已经改成别的事（换了编号、事项，或不再派给我）、原来那件事在另一个新行上，说明是复制后改了原来那行：跟着事走，不跟着行走。
   const isStill = (s: Seen, x: Row) => isSameItem(s, x) && x.topic.text === s.topic && isMineRow(x) === s.isMine
@@ -254,6 +257,7 @@ export const applyPage = (d: Doc, page: Page, now: number): Doc => {
   for (const [i, r] of rows.entries()) {
     const [oldId, old] = recall(r)
     if (oldId) matched.add(oldId)
+    if (oldId && oldId !== r.id) moved.add(r.id)
     // 有人正改到一半（@ 刚删掉、状态刚清空）：不更新记忆，改完再比较。
     if (!isDispatched(r)) {
       if (old) seen[r.id] = { ...old, missingAt: undefined }
@@ -298,7 +302,7 @@ export const applyPage = (d: Doc, page: Page, now: number): Doc => {
     if (page.isPartial) seen[id] = old
     else if (OPEN.includes(old.state)) seen[id] = { ...old, missingAt: old.missingAt ?? now }
   }
-  return { ...base, rows, isTableLost: false, seen, gone, held: heldIn(rows, d.held), top: topOf(rows, d.top) }
+  return { ...base, rows, isTableLost: false, seen, gone, held: heldIn(rows, d.rows, d.held ?? {}, r => moved.has(r.id)), top: topOf(rows, d.top) }
 }
 
 /** 找不到的行等够了时间还没回来，才算删了。文档没变化时也要看，所以单独一步。 */
@@ -382,6 +386,9 @@ export const itemsOf = (d: Doc): Item[] => {
   for (const { row: r, why } of tidy?.stuck ?? []) {
     if (d.seen[r.id]) item('bad', `${r.id}/${why}`, r.id, '', `${place}第 ${r.line} 行`, why === 'same' ? `编号 ${r.no} 和别的行一样，分不清是哪件的，改一个就好` : why === 'twin' ? '和别的行是同一件事、同一个人，没给编号；是两件就把事项写清楚，多余的删掉' : `编号${r.no ? ` ${r.no} 要换一个` : '还空着'}，这一行挂着评论，插件不敢动，直接在文档里改就好`, 0)
   }
+  // 换号写不进去的要说，不然这件就悄悄漏了。
+  const denied = d.deniedRev === d.rev ? (tidy?.numbers ?? []).filter(x => /^T\d+$/i.test(x.row.no)).map(x => x.row) : []
+  for (const r of denied) item('bad', `${r.id}/denied`, r.id, '', `${place}第 ${r.line} 行`, `编号 ${r.no} 已经是别的事的了，插件没改成，直接在文档里换一个就好`, 0)
   for (const r of d.rows) {
     const fault = faultOf(r)
     if (fault) {

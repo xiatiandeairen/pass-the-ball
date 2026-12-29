@@ -1,4 +1,4 @@
-constraint: 事项表写了内容才算事项、才有编号：除了编号和状态每一格都空着的是空行，不占号；新加的接着用过的最大号，删掉的号不再用。被手改过、约 30 秒没人再动后，文档主人的插件不弹框地整理：漏写的、写成 1 或 T3a 的补成 T 编号，同一张表里撞号的由后来的那件换新号，多余的空行去掉、表尾留一行没编号的；没填完的、办完的、写着别处单号的不动，写了字的行一行都不删；分不清是哪件的号、分不清是不是模板的、或要改编号的那一行挂着评论的不动，告诉文档主人；换了编号，提醒还跟着原来那件事；有人正在改、表读不全、不是文档主人的，不整理；改不了也不反复试
+constraint: 事项表写了内容才算事项、才有编号：除了编号和状态每一格都空着的是空行，不占号；新加的接着用过的最大号，删掉的号不再用。被手改过、约 30 秒没人再动后，文档主人的插件不弹框地整理：漏写的、写成 1 或 T3a 的补成 T 编号，同一张表里撞号的、写了删掉那件用过的号的，由后来的那件换新号，多余的空行去掉、表尾留一行没编号的；没填完的、办完的、写着别处单号的不动，写了字的行一行都不删；分不清是哪件的号、分不清是不是模板的、或要改编号的那一行挂着评论的不动，告诉文档主人；换了编号，提醒还跟着原来那件事；有人正在改、表读不全、不是文档主人的，不整理；改不了也不反复试，撞号没改成的告诉文档主人；同事派事只加那一件，不动别的行
 why: 编号是大家说事、回评论时认事情的依据，重复或跳号会说错事；整理时改错一行，别人写的内容就丢了
 type: test
 tests:
@@ -12,9 +12,16 @@ tests:
 - av_number_new_task_a_reply_only
 - av_number_new_task_numbers_typed_by_hand
 - av_number_new_task_no_blank_at_all
+- av_number_owner_adding_a_task_tidies_blanks
 - av_number_commented_blank_is_kept
 - av_number_row_with_words_in_an_extra_column_is_kept
 - av_number_of_a_deleted_row_is_not_used_again
+- av_tidy_number_of_a_deleted_open_item_typed_again
+- av_tidy_number_of_a_deleted_finished_item_typed_again
+- av_tidy_keeps_number_when_renamed
+- av_tidy_keeps_number_when_given_to_someone_else
+- av_tidy_keeps_number_when_moved_and_renamed
+- av_tidy_keeps_number_when_restored
 - av_tidy_blank_loses_its_number
 - av_tidy_only_one_blank_is_left
 - av_tidy_filled_without_number
@@ -47,6 +54,8 @@ tests:
 - av_tidy_not_when_partly_read
 - av_tidy_gives_way_to_a_fresh_edit
 - av_tidy_refused_is_not_retried_forever
+- av_tidy_refused_same_number_is_told
+- av_tidy_not_in_an_ignored_doc
 update_when: 事项表的表头或编号的写法变了
 gaps:
 - 文档主人没开 Claude Code：没人整理，手填的行要等他打开才有编号

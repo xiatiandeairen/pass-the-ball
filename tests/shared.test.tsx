@@ -330,9 +330,9 @@ test('av_add_task_written_only_after_i_press', async ($, on) => {
   net.onDialog = async () => { expect([log.writes, d.rows.length, await lines($)]).toEqual([0, 3, []]) }
   expect(await add($, { doc: '协作', topic: ' 登录白屏，1.38.1\n' })).toContain('加上了')
   expect(log.dialogs).toEqual([ADD_DIALOG])
-  expect(d.rows[1]).toMatchObject({ no: 'T5', topic: '登录白屏，1.38.1', by: '@我', who: '@老陈', state: '未送达', reply: '' })
-  expect(d.rows[1]!.time).toMatch(/^\d\d-\d\d \d\d:\d\d$/)
-  expect([await lines($), d.rows.map(r => r.no)]).toEqual([[], ['T4', 'T5', 'T2', '']])
+  expect(d.rows[2]).toMatchObject({ no: 'T5', topic: '登录白屏，1.38.1', by: '@我', who: '@老陈', state: '未送达', reply: '' })
+  expect(d.rows[2]!.time).toMatch(/^\d\d-\d\d \d\d:\d\d$/)
+  expect([await lines($), d.rows.map(r => r.no)]).toEqual([[], ['T1', 'T4', 'T5', 'T2']])
 })
 // U45.1 “改一下”、按 Esc、自己打一句话：都不写，并把我的意思告诉 Claude
 for (const [name, answer, said] of [['change', '改一下', '改'], ['escape_key', null, '没写'], ['own_words', '先别加，等我确认版本', '等我确认版本']] as const) test(`av_add_task_declined_${name}`, async ($, on) => {

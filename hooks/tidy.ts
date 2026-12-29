@@ -18,12 +18,17 @@ const groupsOf = (rows: Row[]) => {
   for (const r of rows) if (!isSpare(r) && numberOf(r.no)) groups.set(`${r.table}#${numberOf(r.no)}`, [...(groups.get(`${r.table}#${numberOf(r.no)}`) ?? []), r])
   return groups
 }
-/** 每个编号现在是哪件事。撞了号的，还算撞之前的那件。 */
-export const heldIn = (rows: Row[], old: Record<string, string> = {}) =>
-  Object.fromEntries([...groupsOf(rows)].flatMap(([at, same]) => {
-    const key = new Set(same.map(keyOf)).size === 1 ? keyOf(same[0]!) : old[at]
-    return key === undefined ? [] : [[at, key]]
-  }))
+/** 每个编号是哪件事，行删了也记着。isMoved 是换了位置的同一件；原来那件改了标题、换了人，记的跟着改；别的行写上这个号不算。 */
+export const heldIn = (rows: Row[], before: Row[], old: Record<string, string>, isMoved: (r: Row) => boolean) => ({
+  ...old,
+  ...Object.fromEntries([...groupsOf(rows)].flatMap(([at, same]) => {
+    const was = old[at]
+    if (was === undefined) return new Set(same.map(keyOf)).size === 1 ? [[at, keyOf(same[0]!)]] : []
+    if (same.some(r => keyOf(r) === was)) return []
+    const it = same.find(r => isMoved(r) || before.some(x => x.id === r.id && x.no === r.no && keyOf(x) === was))
+    return it ? [[at, keyOf(it)]] : []
+  })),
+})
 
 /** 用过的最大编号。空行不占号；old 是以前见过的，行删了号也不再用。 */
 export const topOf = (rows: Row[], old = 0) => Math.max(old, ...rows.filter(r => !isSpare(r)).map(r => numberOf(r.no)))
@@ -48,7 +53,7 @@ export type Tidy = {
   stuck: { row: Row; why: 'same' | 'comment' | 'twin' }[]
 }
 
-/** 该怎么整理。top 是用过的最大编号，held 是每个编号原来是哪件事：撞了号，后来的换。 */
+/** 该怎么整理。top 是用过的最大编号，held 是每个编号原来是哪件事：别的事写了这个号，就换一个。 */
 export const tidyOf = (rows: Row[], top: number, held: Record<string, string>): Tidy => {
   const real = rows.filter(r => !isSpare(r))
   const isWanted = (r: Row) => isFilled(r) && !isOver(r)
@@ -73,8 +78,8 @@ export const tidyOf = (rows: Row[], top: number, held: Record<string, string>): 
     } else later.push(r)
   }
   for (const [at, same] of groupsOf(rows)) {
-    if (new Set(same.map(keyOf)).size === 1) continue
-    const isKnown = same.some(r => keyOf(r) === held[at])
+    const isKnown = held[at] !== undefined
+    if (!isKnown && new Set(same.map(keyOf)).size === 1) continue
     const others = same.filter(r => isWanted(r) && keyOf(r) !== held[at])
     // 分不清的，一个编号只说一次。
     if (!isKnown) stuck.push(...others.slice(-1).map(row => ({ row, why: 'same' as const })))

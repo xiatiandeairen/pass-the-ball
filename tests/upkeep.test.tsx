@@ -12,14 +12,14 @@ const theirs = (...rows: FakeRow[]): FakeDoc => doc('协作', false, rows)
 const table = (d: FakeDoc) => d.rows.map(r => `${r.no}|${r.topic}`)
 const open = async ($: Engine, clock: { advance: (ms: number) => Promise<unknown> }) => { await $.session.start(START); await clock.advance(16_000) }
 
-// U1 派第一件事是 T1；空行不占编号，留在表尾给人手填
+// U1 派第一件事是 T1；空行不占编号。同事派的只加这一件，多余的空行等文档主人的插件来收
 for (const [name, rows, want] of [
-  ['blank_with_number', [spare('T1')], ['T1|新的', '|']],
+  ['blank_with_number', [spare('T1')], ['T1|新的', 'T1|']],
   ['blank_without_number', [spare()], ['T1|新的', '|']],
-  ['blank_with_only_a_state', [spare('T1', { state: '未送达' })], ['T1|新的', '|']],
-  ['several_blanks', [spare('T1'), spare('T2')], ['T1|新的', '|']],
-  ['blank_after_finished', [row('T1', { state: '已完成' }), spare('T2')], ['T2|新的', 'T1|事项T1', '|']],
-  ['blank_before_others', [spare('T1'), row('T2')], ['T2|事项T2', 'T3|新的', '|']],
+  ['blank_with_only_a_state', [spare('T1', { state: '未送达' })], ['T1|新的', 'T1|']],
+  ['several_blanks', [spare('T1'), spare('T2')], ['T1|新的', 'T1|', 'T2|']],
+  ['blank_after_finished', [row('T1', { state: '已完成' }), spare('T2')], ['T2|新的', 'T1|事项T1', 'T2|']],
+  ['blank_before_others', [spare('T1'), row('T2')], ['T1|', 'T2|事项T2', 'T3|新的']],
   ['someone_started_filling', [spare('T1', { by: '@小李' })], ['T1|', 'T2|新的']],
   ['a_reply_only', [spare('T1', { reply: '先占个位' })], ['T1|', 'T2|新的']],
   ['numbers_typed_by_hand', [row('1'), row('2')], ['1|事项1', '2|事项2', 'T3|新的']],
@@ -30,6 +30,14 @@ for (const [name, rows, want] of [
   await open($, clock)
   expect((await call($, 'add_task', { doc: '协作', topic: '新的' })).done).toContain('加上了')
   expect(table(d)).toEqual([...want])
+})
+// U1.3 文档主人自己派：顺手把空行收成表尾一行
+test('av_number_owner_adding_a_task_tidies_blanks', async ($, on) => {
+  const d = mine(row('T1'), spare('T2'), spare('T3'))
+  const { clock } = world(on, [d])
+  await open($, clock)
+  expect((await call($, 'add_task', { doc: '协作', topic: '新的', who: '小李', missing: [] })).done).toContain('小李')
+  expect(table(d)).toEqual(['T1|事项T1', 'T2|新的', '|'])
 })
 // U1.1 空行上有人评论过：行和评论都留着
 test('av_number_commented_blank_is_kept', async ($, on) => {
@@ -60,6 +68,51 @@ test('av_number_of_a_deleted_row_is_not_used_again', async ($, on) => {
   expect(table(d)).toEqual(['T1|事项T1', 'T3|新的'])
 })
 
+// U4.1 手写也一样：删掉的号写到新的一件上，慢慢写完也算新的，换成没用过的
+for (const [name, state] of [['open', '在办'], ['finished', '已完成']] as const) test(`av_tidy_number_of_a_deleted_${name}_item_typed_again`, async ($, on) => {
+  const d = mine(row('T1'), row('T2', { state }), row('T3'))
+  const { clock } = world(on, [d])
+  await open($, clock)
+  await clock.advance(40_000)
+  d.rows.splice(1, 1)
+  d.rev += 1
+  await clock.advance(3 * 60_000)
+  d.rows.push(row('T2', { topic: '别的' }))
+  d.rev += 1
+  await clock.advance(20_000)
+  d.rows[2]!.topic = '别的事'
+  d.rev += 1
+  await clock.advance(80_000)
+  expect(table(d)).toEqual(['T1|事项T1', 'T3|事项T3', 'T4|别的事'])
+})
+// U4.2 还是原来那件：改标题、换人、剪切到别处再改标题、删了又恢复，编号都不变
+for (const [name, change] of [
+  ['renamed', (d: FakeDoc) => { d.rows[1]!.topic = '改了标题' }],
+  ['given_to_someone_else', (d: FakeDoc) => { d.rows[1]!.who = '@小王' }],
+  ['moved_and_renamed', (d: FakeDoc) => { d.rows.splice(1, 1); d.rows.push(row('T2', { topic: '改了标题' })) }],
+] as const) test(`av_tidy_keeps_number_when_${name}`, async ($, on) => {
+  const d = mine(row('T1'), row('T2'), row('T3'))
+  const { clock, log } = world(on, [d])
+  await open($, clock)
+  await clock.advance(40_000)
+  change(d)
+  d.rev += 1
+  await clock.advance(3 * 60_000)
+  expect([d.rows.map(r => r.no).sort(), log.tries]).toEqual([['T1', 'T2', 'T3'], 0])
+})
+test('av_tidy_keeps_number_when_restored', async ($, on) => {
+  const d = mine(row('T1'), row('T2'))
+  const { clock, log } = world(on, [d])
+  await open($, clock)
+  await clock.advance(40_000)
+  const [gone] = d.rows.splice(1, 1)
+  d.rev += 1
+  await clock.advance(3 * 60_000)
+  d.rows.push({ ...gone! })
+  d.rev += 1
+  await clock.advance(3 * 60_000)
+  expect([table(d), log.tries]).toEqual([['T1|事项T1', 'T2|事项T2'], 0])
+})
 // U2 手改过的表：停下约 30 秒，文档主人的插件整理好
 for (const [name, rows, want] of [
   ['blank_loses_its_number', [spare('T1')], ['|']],
@@ -262,6 +315,31 @@ test('av_tidy_refused_is_not_retried_forever', async ($, on) => {
   await clock.advance(20 * 60_000)
   expect(log.tries).toBeLessThan(5)
   expect(await lines($)).toEqual([])
+})
+// U5.3 撞了号又改不进去：告诉文档主人，不能悄悄漏掉一件
+test('av_tidy_refused_same_number_is_told', async ($, on) => {
+  const d = mine(row('T1'))
+  const { clock } = world(on, [d])
+  await open($, clock)
+  await clock.advance(40_000)
+  d.isLocked = true
+  d.rows.push(row('T1', { topic: '后来的', who: '@我', state: '待处理' }))
+  d.rev += 1
+  await clock.advance(3 * 60_000)
+  expect((await lines($)).filter(l => l.startsWith('出错') && l.includes('T1')).length).toBe(1)
+})
+// U5.4 说了不看的文档不去整理，刚改完、还没来得及整理的也不
+test('av_tidy_not_in_an_ignored_doc', async ($, on) => {
+  const d = mine(row('T1'))
+  const { clock, log } = world(on, [d])
+  await open($, clock)
+  await clock.advance(40_000)
+  d.rows.push(row('7'))
+  d.rev += 1
+  await clock.advance(12_000)
+  await call($, 'ignore', { doc: '协作' })
+  await clock.advance(3 * 60_000)
+  expect(log.tries).toBe(0)
 })
 // 空行不是写错的事项：不提醒
 test('av_blank_row_is_not_reported', async ($, on) => {

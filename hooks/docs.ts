@@ -388,7 +388,7 @@ export async function addTask($: EngineInterface, d: Doc, { doer, topic, state, 
     const cells: Record<string, Op> = { 编号: text(nextNo(page.rows, d.top)), 事项: text(topic), [BY_HEADER]: { type: 'mention', user: 'me' }, 谁办: { type: 'mention', user: doer.id }, 状态: await pickedIn($, d.slug, table, state), ...(reply ? { 回复: text(reply) } : {}), 最近更新: text(dateText(now)) }
     const last = rows.filter(r => r.state.text && !isSpare(r) && !isOver(r)).at(-1)
     const near = last ?? rows.find(r => isOver(r) || isSpare(r))
-    return [{ op: 'insert', target: { kind: 'blocks', ids: [near?.id ?? table.id] }, side: last ? 'after' : near ? 'before' : 'end', source: rowsOf(table, [cells]) }, ...spareOps(page, { table: table.id, ...sparesIn(page.rows, table.id) })]
+    return [{ op: 'insert', target: { kind: 'blocks', ids: [near?.id ?? table.id] }, side: last ? 'after' : near ? 'before' : 'end', source: rowsOf(table, [cells]) }, ...(d.isOwner ? spareOps(page, { table: table.id, ...sparesIn(page.rows, table.id) }) : [])]
   }, page => {
     const row = same(page)
     return row !== undefined && isAsAsked(page, row)

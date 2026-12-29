@@ -344,7 +344,7 @@ async function tidyDocs($: EngineInterface, old: Box['docs'], now: number): Prom
     } catch (err) {
       // 断网的下一轮再试；没回音时别的文档多半也一样，不一份份等过去。
       if (/timed out|fetch failed/.test(String(err))) break
-      docs[d.slug] = { ...d, triedRev: d.rev }
+      docs[d.slug] = { ...d, triedRev: d.rev, deniedRev: d.rev }
     }
   }
   return hasTried ? docs : undefined

@@ -125,7 +125,7 @@ sequenceDiagram
 ## What it reads and writes
 
 - **Reads** the docs you can open on claude.ai, through the connectors of your own account. It has no server of its own.
-- **Writes without asking**: 未送达 becomes 待处理 when an item reaches you. If your quiet time holds an item, or an item lacks what you ask for, it writes a reply starting with `agent：`. If you allowed direct answers, that reply is a quote from the doc. In your own docs, after someone edits the item table by hand, it fills in missing or clashing numbers and removes spare blank rows.
+- **Writes without asking**: 未送达 becomes 待处理 when an item reaches you. If your quiet time holds an item, or an item lacks what you ask for, it writes a reply starting with `agent：`. If you allowed direct answers, that reply is a quote from the doc. In your own docs, after someone edits the item table by hand, it fills in missing numbers, replaces clashing or already used ones, and removes spare blank rows.
 - **Uses your Claude usage**: before it reminds you, a model checks whether details are missing. That check branches off your current conversation, and its result is not added to it.
 - **Adds to your messages**: while something on screen is waiting for your answer, your next message carries its text, once per item and session, so Claude can tell what you are replying to.
 - **Drafts on request**: "起草" (draft it) starts a background agent that can only read and search the current project. The draft is sent only when you press send.
