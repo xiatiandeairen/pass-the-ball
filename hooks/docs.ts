@@ -323,8 +323,8 @@ export async function lookForTask($: EngineInterface, d: Doc, who: string): Prom
   return { doer: { id, name }, pact: pacts.find(p => p.who.mentions[0]?.id === id) }
 }
 
-/** 加一件事，写在没完成的后面、办完的前面。同事的文档换了主人就不写。同一件已经在表里、还没办完的，不另加一行：还停在“待补充”的改成这次要的样子；对方已经收到了、这次却要先留着，返回 'out'；用的是原来那一行，返回 'same'。 */
-export async function addTask($: EngineInterface, d: Doc, { doer, topic, state, reply }: { doer: Person; topic: string; state: State; reply?: string }, now: number): Promise<boolean | 'same' | 'out'> {
+/** 加一件事，写在没完成的后面、办完的前面。同事的文档换了主人就不写。同一件已经在表里、还没办完的，不另加一行：还停在“待补充”的改成这次要的样子；对方已经收到了、这次却要先留着，返回 'out'；用的是原来那一行，返回 'same'；reply 没能写进那一行，返回 'unsaid'。 */
+export async function addTask($: EngineInterface, d: Doc, { doer, topic, state, reply }: { doer: Person; topic: string; state: State; reply?: string }, now: number): Promise<boolean | 'same' | 'out' | 'unsaid'> {
   const isOver = (r: Row) => r.state.text === '已完成' || r.state.text === '已撤回'
   const isByMe = (r: Row) => r.by.mentions[0]?.isSelf ?? (d.isOwner && !r.by.text)
   const same = ({ rows }: Page) => rows.find(r => r.topic.text === topic && !isOver(r) && isByMe(r) && r.who.mentions[0]?.id === doer.id)
@@ -335,17 +335,28 @@ export async function addTask($: EngineInterface, d: Doc, { doer, topic, state, 
     return r.reply.isBlank || (r.reply.isPlain && start !== undefined && r.reply.text.slice(start.length).split('、').every(w => needs.includes(w.trim())))
   }
   // 有人写过话的，去掉“先留着”的开头再派：事情已经派出去了，话一个字不少。
-  const wordsFor = (page: Page, r: Row) => (isLack(page, r) ? (reply ?? AGAIN) : state !== '待补充' && r.reply.isPlain && r.reply.text.startsWith(KEPT) ? `之前缺${r.reply.text.slice(KEPT.length)}` : undefined)
-  const isAsAsked = (page: Page, r: Row) => (state === '待补充' ? r.state.text === state && (r.reply.text === reply || !isLack(page, r)) : r.state.text !== '待补充')
+  // 这次要写的缺什么放在最前，原来的话接在后面。带链接、图片的格子不碰。
+  const wordsFor = (page: Page, r: Row) => {
+    if (isLack(page, r)) return reply ?? AGAIN
+    if (!r.reply.isPlain || isSaid(r)) return undefined
+    const isKept = r.reply.text.startsWith(KEPT)
+    const old = isKept ? `缺${r.reply.text.slice(KEPT.length)}` : r.reply.text
+    return reply !== undefined ? `${reply}；之前写着：${old}` : isKept && state !== '待补充' ? `之前${old}` : undefined
+  }
+  const isSaid = (r: Row) => reply !== undefined && r.reply.text.startsWith(reply)
+  const isAsAsked = (page: Page, r: Row) => (state === '待补充' ? r.state.text === state && (isSaid(r) || !r.reply.isPlain) : r.state.text !== '待补充')
   let already: Row | undefined
   let isRight = false
+  let isUnsaid = false
   const isDone = await rewrite($, d, async page => {
     already = same(page)
     isRight = already !== undefined && isAsAsked(page, already)
+    isUnsaid = isRight && reply !== undefined && already !== undefined && !isSaid(already)
     const table = page.tables.find(t => t.heads.includes(BY_HEADER)) ?? (d.isOwner ? page.tables[0] : undefined)
     if (already) {
       if (isRight || already.state.text !== '待补充') return undefined
       const words = wordsFor(page, already)
+      isUnsaid = reply !== undefined && words === undefined && !isSaid(already)
       return [await pickOp($, d.slug, already.state, state, page.rev), ...textOps(already.time, dateText(now), page.rev), ...(words === undefined ? [] : textOps(already.reply, words, page.rev))]
     }
     if (!table || page.isPartial || (!d.isOwner && (page.owner ?? d.owner)?.id !== doer.id)) return undefined
@@ -359,7 +370,7 @@ export async function addTask($: EngineInterface, d: Doc, { doer, topic, state, 
     const row = same(page)
     return row !== undefined && isAsAsked(page, row)
   })
-  if (already) return isDone || isRight ? 'same' : 'out'
+  if (already) return !isDone && !isRight ? 'out' : isUnsaid ? 'unsaid' : 'same'
   return isDone
 }
 

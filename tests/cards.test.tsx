@@ -325,6 +325,9 @@ for (const [name, was, more, answer, state, reply] of [
   ['returned_with_words_added', '缺复现步骤；另外周三前要给包', SENT, '加上', '未送达', '缺复现步骤；另外周三前要给包'],
   ['returned_with_words_after_the_list', 'agent：缺复现步骤，另外查到是登录缓存的问题', SENT, '加上', '未送达', 'agent：缺复现步骤，另外查到是登录缓存的问题'],
   ['kept_with_words_after_the_list', '先留着：缺复现步骤，小李说周三给', SENT, '加上', '未送达', '之前缺复现步骤，小李说周三给'],
+  ['someone_wrote_then_sent_anyway', '小王：等一下，在问', TASK, '现在就派', '未送达', '按现有信息派出，还缺：复现步骤；之前写着：小王：等一下，在问'],
+  ['someone_wrote_then_kept', '小王：等一下，在问', TASK, '先留着', '待补充', '先留着：缺复现步骤；之前写着：小王：等一下，在问'],
+  ['kept_with_words_then_kept_for_another', '先留着：缺版本，小李说周三给', TASK, '先留着', '待补充', '先留着：缺复现步骤；之前写着：缺版本，小李说周三给'],
   ['kept_twice_with_other_lack', '先留着：缺 App 版本', TASK, '先留着', '待补充', '先留着：缺复现步骤'],
 ] as const) test(`av_same_task_again_${name}`, async ($, on) => {
   const d = theirs([pact('@老陈')], { ...row('T1', '@我', '@老陈', '待补充', was), topic: TASK.topic })
@@ -334,6 +337,17 @@ for (const [name, was, more, answer, state, reply] of [
   net.answer = answer
   expect((await call($, 'add_task', more)).done).toContain('没有另加')
   expect(d.rows.map(r => [r.state, r.reply])).toEqual([[state, reply]])
+})
+// 已经派出去的那一行不去改它的回复：没写进去就说没写进去
+test('av_same_task_again_says_when_the_lack_was_not_written', async ($, on) => {
+  const d = theirs([pact('@老陈')], { ...row('T1', '@我', '@老陈', '在办', '明天给'), topic: TASK.topic })
+  const { clock, net } = world(on, [d])
+  await $.session.start(START)
+  await clock.advance(16_000)
+  net.answer = '现在就派'
+  const { done } = await call($, 'add_task', TASK)
+  expect(done).toContain('还缺：复现步骤，没有写进去')
+  expect(d.rows.map(r => [r.state, r.reply])).toEqual([['在办', '明天给']])
 })
 test('av_same_task_again_cannot_be_held_once_delivered', async ($, on) => {
   const d = theirs([pact('@老陈')], { ...row('T1', '@我', '@老陈', '待处理'), topic: TASK.topic })
@@ -563,6 +577,46 @@ for (const isSeen of [false, true]) test(`av_lack_checked_when_sent_again_${isSe
   if (isSeen) edit(d, 'T1', { state: '未送达', reply: '重新派出' })
   await clock.advance(40_000)
   expect([d.rows[0]!.state, d.rows[0]!.reply, log.notices]).toEqual(['待补充', 'agent：缺复现步骤', []])
+})
+// 刚设好就断网，扫描那一轮没成，联上就改名：也认得是哪一行
+test('av_kind_setting_follows_a_rename_when_the_round_after_setting_fails', async ($, on) => {
+  const d = asked()
+  const { clock, log, net } = world(on, [d])
+  await $.session.start(START)
+  await clock.advance(16_000)
+  net.isDown = true
+  await call($, 'settings', { doc: '协作', kind: '问进度', how: 'me' })
+  net.isDown = false
+  await call($, 'write_pact', { doc: '协作', kinds: [{ name: '问排期', was: '问进度', bring: '哪件事' }, { name: '定方案', bring: '需求来源' }] })
+  await clock.advance(30_000)
+  expect(docsIn(log.stored)['协作']!.kinds).toEqual({ 问排期: { how: 'me' } } as never)
+})
+// 设置被清空过一次，之后给新名字设的不能丢
+test('av_kind_setting_made_after_all_were_cleared_is_kept', async ($, on) => {
+  const d = asked()
+  const { clock, log } = world(on, [d], set({ 问排期: { how: 'auto' } }))
+  await $.session.start(START)
+  await clock.advance(16_000)
+  for (const n of ['问排期', '问数据']) { kindsOf(d.pacts!.at(-1)!)[0]!.name = n; d.rev += 1; await clock.advance(16_000) }
+  await call($, 'settings', { doc: '协作', kind: '问数据', how: 'me' })
+  await clock.advance(30_000)
+  expect(docsIn(log.stored)['协作']!.kinds).toEqual({ 问数据: { how: 'me' } } as never)
+})
+// 有一轮在写约定之前读过旧的，沿用完它才收尾：说了沿用就得留着
+test('av_kind_setting_is_kept_when_an_older_round_ends_late', async ($, on) => {
+  const next: FakeDoc = { ...theirs([pact('@老陈'), pact('@我', [{ name: '定技术方案', bring: '来源' }], '未确认')]), slug: '新的', title: '新的' }
+  const { clock, log, net } = world(on, [asked(), next], set({ 定方案: { how: 'me' } }))
+  await $.session.start(START)
+  await clock.advance(30_000)
+  let go: () => void = () => undefined
+  net.slowQuery = new Promise<void>(r => { go = r })
+  await clock.advance(11_000)
+  const { done } = await call($, 'write_pact', { doc: '新的', kinds: [{ name: '定方案', was: '定技术方案', bring: '来源' }] })
+  expect(done).toContain('沿用')
+  net.slowQuery = undefined
+  go()
+  await clock.advance(60_000)
+  expect(docsIn(log.stored)['新的']?.kinds).toEqual({ 定方案: { how: 'me' } } as never)
 })
 // 约定写成了、回音还没到，定时那一轮先对过一遍：再对一遍也不丢
 for (const [name, kinds, left] of [

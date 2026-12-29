@@ -38,8 +38,11 @@ tests:
 - av_same_task_again_returned_with_words_added
 - av_same_task_again_returned_with_words_after_the_list
 - av_same_task_again_kept_with_words_after_the_list
+- av_same_task_again_someone_wrote_then_sent_anyway
+- av_same_task_again_someone_wrote_then_kept
+- av_same_task_again_kept_with_words_then_kept_for_another
+- av_same_task_again_says_when_the_lack_was_not_written
 update_when: 事项表的表头变了，或允许在同事的文档里派给第三个人
 gaps:
-- 真 claude.ai 文档的返回和测试里的假文档不一样：表格、评论、下拉框的格式变了，测试照样过
 - Claude 说都带齐了、其实缺：确认框里不会写缺，要等办事人那边再查一次
-- 事项的状态是下拉框时，没在真文档上再派过同一件：真文档验证用的是文字状态
+- 先留着之后，对方改了约定里“要带什么”的写法，再派时认不出那句是插件写的：回复变成“之前缺……”，对方的插件不再查缺

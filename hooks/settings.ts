@@ -62,7 +62,7 @@ export const renamedIn = (s: Settings, slug: string, kinds: KindRow[]): [string,
 /** 还没记过名字的行，按 before 记上。 */
 export const noteRows = (s: Settings, slug: string, before: KindRow[]): Settings => {
   const doc = s.docs[slug]
-  return doc ? { ...s, docs: { ...s.docs, [slug]: { ...doc, rows: { ...Object.fromEntries(before.map(k => [k.id, k.name])), ...doc.rows } } } } : s
+  return doc && before.length > 0 ? { ...s, docs: { ...s.docs, [slug]: { ...doc, rows: { ...Object.fromEntries(before.map(k => [k.id, k.name])), ...doc.rows } } } } : s
 }
 /**
  * 照文档里现在的几类事对一遍，改了名的设置跟着走，几类一起改也各跟各的。没有要改的就返回空。
@@ -72,8 +72,9 @@ export const noteRows = (s: Settings, slug: string, before: KindRow[]): Settings
 export const syncKinds = (s: Settings, slug: string, kinds: KindRow[]): Settings | undefined => {
   const doc = s.docs[slug]
   const fresh = settled(kinds).filter(k => doc?.rows?.[k.id] !== k.name)
-  if (!doc?.kinds || Object.keys(doc.kinds).length === 0 || fresh.length === 0) return undefined
-  const old = doc.kinds
+  // 设置清空了，行名也照样跟着记：不然以后给新名字设的，会被当成改名前留下的。
+  if (!doc || (Object.keys(doc.kinds ?? {}).length === 0 && !doc.rows) || fresh.length === 0) return undefined
+  const old = doc.kinds ?? {}
   const renamed = renamedIn(s, slug, kinds)
   const rest = Object.entries(old).filter(([k]) => !renamed.flat().includes(k))
   const moved = renamed.flatMap(([from, to]) => (Object.hasOwn(old, from) ? [[to, old[from]!] as const] : []))

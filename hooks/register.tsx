@@ -323,16 +323,16 @@ async function markReceived($: EngineInterface, box: Box, now: number) {
 }
 
 /**
- * 类改了名，设置和看过的事跟着走。before 是改之前的名字，还没记过的行按它算。
+ * 类改了名，设置和看过的事跟着走。
  * 看过的事也记着类名，之后点“找本人”、数连着几次要按现在的名字算。设置最后存：它记着改过名没有，前面没存成，下一轮还会重来。
  */
-async function followNames($: EngineInterface, slug: string, now: KindRow[], before: KindRow[] = []) {
-  const settings = noteRows(await loadSettings($), slug, before)
+async function followNames($: EngineInterface, slug: string, now: KindRow[]) {
+  const settings = await loadSettings($)
   if (!syncKinds(settings, slug, now)) return
   const renamed = renamedIn(settings, slug, now)
   const nameNow = (l: Look) => (l.slug === slug ? renamed.find(([from]) => from === l.kind)?.[1] : undefined)
   if (renamed.length > 0) await amend<Look[]>($, looksKey(), (old = []) => (old.some(nameNow) ? old.map(l => ({ ...l, kind: nameNow(l) ?? l.kind })) : undefined))
-  await amend<Settings>($, settingsKey(), (old = NO_SETTINGS) => syncKinds(noteRows(old, slug, before), slug, now))
+  await amend<Settings>($, settingsKey(), (old = NO_SETTINGS) => syncKinds(old, slug, now))
 }
 
 /** 联网查一轮并存下来。被别的会话抢先时用它的结果，通知也归它弹。 */
@@ -659,6 +659,7 @@ async function planTask($: EngineInterface, input: Record<string, unknown>): Pro
   const write = (state: State, reply: string | undefined, done: string) => async () => {
     const isAdded = await inTime($, addTask($, d, { doer, topic, state, reply }, await $.clock.now()))
     if (isAdded === 'out') return { error: `这件事已经派给${name}了，收不回来先留着。要停下就撤回那一行`, link: d.url }
+    if (isAdded === 'unsaid') return { done: `表里已经有这件事，用的是原来那一行，没有另加。回复格没有动，还缺：${lack}，没有写进去`, link: d.url }
     // 不说清楚，会以为多了一行，把唯一的那件撤回。
     return isAdded ? { done: isAdded === 'same' ? `表里已经有这件事，用的是原来那一行，没有另加。${done.replace(/^加上了，/, '')}` : done, link: d.url } : CHANGED
   }
@@ -693,12 +694,13 @@ function talkOf(page: Page, d: Doc, input: unknown): { who: string; name?: strin
 }
 
 /** 在一份新文档里定了约定：几类事照以前在别的文档里设过的处理。返回沿用了哪几类。 */
-async function inherit($: EngineInterface, slug: string, names: string[]): Promise<string> {
+async function inherit($: EngineInterface, slug: string, names: string[], rows: KindRow[] = []): Promise<string> {
   let kept: string[] = []
   await amend<Settings>($, settingsKey(), (old = NO_SETTINGS) => {
     const next = inheritKinds(old, slug, names)
     kept = names.filter(name => next && !Object.hasOwn(old.docs[slug]?.kinds ?? {}, name) && Object.hasOwn(next.docs[slug]?.kinds ?? {}, name))
-    return next
+    // 行名一起记下：正在跑的那一轮读到的可能还是旧名字，记晚了会当成改名，把刚沿用的弄丢。
+    return next && noteRows(next, slug, rows)
   }).catch(() => { kept = [] })
   return kept.length > 0 ? `；${kept.join('、')}沿用以前在别的文档里设过的处理方式` : ''
 }
@@ -737,8 +739,8 @@ async function planPact($: EngineInterface, input: Record<string, unknown>): Pro
         const before = (mine?.kinds ?? []).map(k => ({ id: k.id, name: k.name.text }))
         const after = (card?.kinds ?? []).flatMap(k => before.filter(x => x.name === (k.was || k.name)).map(x => ({ id: x.id, name: k.name })))
         // 没搬成也不要紧，下一轮扫到文档会再对一遍。
-        await followNames($, d.slug, after, before).catch(() => undefined)
-        const kept = card && !(mine && isConfirmed(mine)) ? await inherit($, d.slug, card.kinds.map(k => k.name)) : ''
+        await followNames($, d.slug, after).catch(() => undefined)
+        const kept = card && !(mine && isConfirmed(mine)) ? await inherit($, d.slug, card.kinds.map(k => k.name), after) : ''
         const told = d.isOwner ? '' : `，${owner}会收到`
         if (!talk) return { done: `写上了${told}${kept}`, link: d.url }
         try {
@@ -857,7 +859,7 @@ async function agree($: EngineInterface, item: Item) {
     // 设过的不再问。
     if (isDone && !(await loadSettings($)).docs[item.slug]) choosing = item.slug
     if (!isDone) toast($, `没改成：${item.where}的约定刚被改过，看一眼最新内容再点`)
-    const kept = isDone ? await inherit($, d.slug, (myPact(d)?.kinds ?? []).map(k => k.name.text)) : ''
+    const kept = isDone ? await inherit($, d.slug, (myPact(d)?.kinds ?? []).map(k => k.name.text), kindRows(d)) : ''
     if (kept) toast($, `约定确认了${kept}`)
   } catch (err) {
     toast($, `没改成：${reasonOf(err)}`)
@@ -960,7 +962,8 @@ async function configure($: EngineInterface, input: Record<string, unknown>): Pr
   const isSaved = await amend<Settings>($, settingsKey(), (old = NO_SETTINGS) => {
     const next = changeSettings(old, d ? { ...input, doc: d.slug } : input, now, kindsIn(d))
     wrong = typeof next === 'string' ? next : undefined
-    return typeof next === 'string' ? undefined : next
+    // 按类设的，行名一起记下：之后改名才认得出是哪一行。
+    return typeof next === 'string' ? undefined : d && input.kind !== undefined ? noteRows(next, d.slug, kindRows(d)) : next
   })
   if (!wrong && !isSaved) return '没存进去，再试一次'
   if (!wrong) checkLater($)
