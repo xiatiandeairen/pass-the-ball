@@ -132,9 +132,9 @@ test('av_tidy_same_number_with_comment_is_told', async ($, on) => {
   expect((await lines($)).filter(l => l.includes('编号')).length).toBe(1)
 })
 // U3.2 编号写错的那行挂着评论：改了评论就没地方挂，不动，告诉文档主人
-test('av_tidy_leaves_alone_commented_number', async ($, on) => {
+for (const [name, at] of [['number', '7'], ['topic', '7/事项']] as const) test(`av_tidy_leaves_alone_commented_${name}`, async ($, on) => {
   const d = mine(row('7'))
-  comment(d, '7', '小李', '看一下')
+  comment(d, at, '小李', '看一下')
   const { clock, log } = world(on, [d])
   await open($, clock)
   await clock.advance(3 * 60_000)

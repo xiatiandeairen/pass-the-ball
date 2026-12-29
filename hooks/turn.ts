@@ -380,7 +380,7 @@ export const itemsOf = (d: Doc): Item[] => {
   // 上一版存下的行没有编号那一格，等重读。
   const tidy = d.isOwner && d.rows.every(r => r.mark) ? tidyOf(d.rows, d.top ?? 0, d.held ?? {}) : undefined
   for (const { row: r, why } of tidy?.stuck ?? []) {
-    if (d.seen[r.id]) item('bad', `${r.id}/${why}`, r.id, '', `${place}第 ${r.line} 行`, why === 'same' ? `编号 ${r.no} 和别的行一样，分不清是哪件的，改一个就好` : why === 'twin' ? '和别的行是同一件事、同一个人，没给编号；是两件就把事项写清楚，多余的删掉' : `编号${r.no ? ` ${r.no} 要换一个` : '还空着'}，上面挂着评论，插件不敢动，直接在文档里改就好`, 0)
+    if (d.seen[r.id]) item('bad', `${r.id}/${why}`, r.id, '', `${place}第 ${r.line} 行`, why === 'same' ? `编号 ${r.no} 和别的行一样，分不清是哪件的，改一个就好` : why === 'twin' ? '和别的行是同一件事、同一个人，没给编号；是两件就把事项写清楚，多余的删掉' : `编号${r.no ? ` ${r.no} 要换一个` : '还空着'}，这一行挂着评论，插件不敢动，直接在文档里改就好`, 0)
   }
   for (const r of d.rows) {
     const fault = faultOf(r)

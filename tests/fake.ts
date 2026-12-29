@@ -117,7 +117,7 @@ export const xmlOf = (d: FakeDoc) => {
   const bodyOf = (rows: FakeRow[]) => rows.map(r => {
     // 行 id 跟着行走，和真文档一样；换掉 id 就是在网页里剪切粘贴过。
     const n = (r.id ??= nextId++)
-    return `<row id='.${n}00' h='x'>${withExtra([marksOn(d, r.no) + words(r.no), words(r.topic), who(r.who), stateOf(r), r.replyXml ?? words(r.reply ?? ''), timeOf(r)].map((x, c) => cell(n, c, x)), 2, hasBy ? cell(n, 6, who(r.by ?? '')) : undefined).join('')}${d.extraHead ? cell(n, 7, words(r.extra ?? '')) : ''}</row>`
+    return `<row id='.${n}00' h='x'>${withExtra([marksOn(d, r.no) + words(r.no), marksOn(d, `${r.no}/事项`) + words(r.topic), who(r.who), stateOf(r), r.replyXml ?? words(r.reply ?? ''), timeOf(r)].map((x, c) => cell(n, c, x)), 2, hasBy ? cell(n, 6, who(r.by ?? '')) : undefined).join('')}${d.extraHead ? cell(n, 7, words(r.extra ?? '')) : ''}</row>`
   }).join('')
   return `<doc node='n-${d.slug}' rev='${d.rev}'><paragraph id='s1.0' heading='1'>${words(d.title)}</paragraph><paragraph id='.13'>${d.byline ?? "<mention id='.18' user='o' name='老陈'/>"}</paragraph>${d.body ? `<paragraph id='.19'>${words(d.body)}</paragraph>` : ''}${d.hasTable ? `<table id='.69' h='t'><row id='.100' h='x'>${head}</row>${bodyOf(d.rows)}</table>` : ''}${d.second ? `<table id='.70' h='t'><row id='.101' h='x'>${head}</row>${bodyOf(d.second)}</table>` : ''}${pactXml(d)}${kindXml(d)}<table id='.500'><row id='.501'><cell id='.502'><paragraph id='.503'>${words('别的表')}</paragraph></cell></row></table>${d.xml ?? ''}</doc>`
 }
@@ -274,7 +274,7 @@ export const world = (on: On, docs: FakeDoc[], stored: Record<string, unknown> =
         const names = [...(xmlOf(d).match(/<table id='\.69'.*?<\/row>/)?.[0] ?? '').matchAll(/<cell.*?<\/cell>/g)].map(m => m[0].replace(/<[^>]*>/g, ''))
         const next = d.rows.map(r => ({ ...r }))
         const gone: number[] = []
-        const hasComment = (r: FakeRow) => d.comments.some(c => c.row === r.no && !c.root)
+        const hasComment = (r: FakeRow) => d.comments.some(c => (c.row === r.no || c.row === `${r.no}/事项`) && !c.root)
         for (const o of a.payload!.ops!) {
           const [id = ''] = o.target.ids
           if ((o.op as string) === 'delete') {

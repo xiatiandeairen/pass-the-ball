@@ -44,7 +44,7 @@ export type Tidy = {
   numbers: { row: Row; no: string }[]
   /** 每张表去掉哪几行空的，要不要在表尾补一行。 */
   spares: { table: string; extra: Row[]; needsOne: boolean }[]
-  /** 不敢替人定的：撞了号又分不清是谁的，要改的编号上挂着评论，或和别的行是同一件、不知道是不是模板。 */
+  /** 不敢替人定的：撞了号又分不清是谁的，要改编号的那一行挂着评论，或和别的行是同一件、不知道是不是模板。 */
   stuck: { row: Row; why: 'same' | 'comment' | 'twin' }[]
 }
 
