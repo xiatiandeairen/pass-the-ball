@@ -1242,7 +1242,7 @@ async function registerTools($: EngineInterface): Promise<boolean> {
                 who: { type: 'string', description: '和谁对不上，照抄名字。' },
                 type: { type: 'string', enum: Object.keys(CLASHES), description: 'overlap 两边都写了负责；gap 写着找对方、对方却不管，或两边都推给对方。' },
                 what: { type: 'string', description: '哪件事，几个字。' },
-                split: { type: 'string', description: '建议怎么分，一句话，用名字说。' },
+                split: { type: 'string', description: '建议怎么分，一句话，用名字说，不用写“建议”两个字。同事看完要知道该找哪一个；“两个人都接”不算分法，可以按哪种情况归谁来分。' },
                 about: { type: 'string', enum: Object.keys(TERMS), description: '要对方改时写：改他哪一格，意思同 talk.about。' },
                 kind: { type: 'string', description: 'about 是 bring 时写：哪类事的，照抄类名。' },
                 to: { type: 'string', description: '要对方改时写：那一格改后的全文。会写成他约定上的评论，他点“可以”才改。' },
