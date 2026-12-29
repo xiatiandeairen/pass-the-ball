@@ -2,11 +2,11 @@ import { expect, test, type Engine } from 'claude-code/testing'
 
 import { readPage } from '../hooks/table'
 import { applyPage, newDoc } from '../hooks/turn'
-import { band, comment, doc, edit, NOW, START, world, xmlOf } from './fake'
+import { band, comment, doc, edit, NOW, START, world, xmlOf, TAG } from './fake'
 
 const lines = async ($: Engine, surface: 'terminal' | 'desktop' = 'terminal') => {
   const ui = await band($, surface)
-  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text).filter(t => t !== TAG)
   await ui.unmount()
   return texts
 }
@@ -116,7 +116,7 @@ test('av_no_overwrite_retries_then_tells', async ($, on) => {
   net.beforeWrite = () => edit(d, 'T2', { state: '已撤回' })
   await click($, '我来办')
   expect(d.rows[1]?.state).toBe('已撤回')
-  expect(log.toasts).toEqual(['没改成：《提测》T2 刚被改过，看一眼最新内容再点'])
+  expect(log.toasts).toEqual(['【传球】没改成：《提测》T2 刚被改过，看一眼最新内容再点'])
 })
 
 // U7.1 没有编辑权限：告诉人没改成，事情还留着
@@ -127,7 +127,7 @@ test('av_no_overwrite_without_edit_right_tells', async ($, on) => {
   await $.session.start(START)
   await clock.advance(6_000)
   await click($, '我来办')
-  expect(log.toasts).toEqual(['没改成：没有权限'])
+  expect(log.toasts).toEqual(['【传球】没改成：没有权限'])
   expect((await lines($)).length).toBe(1)
 })
 
@@ -195,7 +195,7 @@ test('av_offline_says_so_and_misses_nothing', async ($, on) => {
   d.rows.push(row('T2', '@我', '未送达'))
   d.rev += 1
   await clock.advance(24_000)
-  expect(/^连不上，上次成功 \d\d:\d\d（网络不通）$/.test(log.status ?? '')).toBe(true)
+  expect(/^【传球】连不上，上次成功 \d\d:\d\d（网络不通）$/.test(log.status ?? '')).toBe(true)
   net.isDown = false
   await clock.advance(12_000)
   expect(log.status).toBe(undefined)
@@ -210,7 +210,7 @@ test('av_offline_at_start_is_tolerated_then_said', async ($, on) => {
   await clock.advance(10_000)
   expect(log.status).toBe(undefined)
   await clock.advance(30_000)
-  expect(log.status).toBe('连不上（网络不通）')
+  expect(log.status).toBe('【传球】连不上（网络不通）')
   net.isDown = false
   await clock.advance(12_000)
   expect(log.status).toBe(undefined)
@@ -390,7 +390,7 @@ test('av_answer_changed_before_ok_is_not_completed', async ($, on) => {
   edit(d, 'T1', { reply: '还有个崩溃没修' })
   await click($, '可以')
   expect(d.rows[0]?.state).toBe('待确认')
-  expect(log.toasts).toEqual(['没改成：《我的》T1 刚被改过，看一眼最新内容再点'])
+  expect(log.toasts).toEqual(['【传球】没改成：《我的》T1 刚被改过，看一眼最新内容再点'])
   // 对方慢慢打字改回复，不反复弹通知。
   await clock.advance(12_000)
   expect(log.notices.length).toBe(1)
@@ -441,12 +441,12 @@ test('av_offline_single_doc_names_the_doc', async ($, on) => {
   locked.isLocked = true
   await $.session.start(START)
   await clock.advance(60_000)
-  expect(log.status).toBe('改不了《只读》，对方看不到你已收到（没有权限）')
+  expect(log.status).toBe('【传球】改不了《只读》，对方看不到你已收到（没有权限）')
   // 三轮，每轮撞一次、重读再撞一次；之后歇着。
   expect(log.tries).toBe(6)
   bad.isBroken = true
   await clock.advance(40_000)
-  expect(log.status).toBe('读不到《坏的》，显示的可能是旧的（没有权限）')
+  expect(log.status).toBe('【传球】读不到《坏的》，显示的可能是旧的（没有权限）')
   expect((await lines($)).length).toBe(2)
 })
 

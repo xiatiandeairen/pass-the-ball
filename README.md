@@ -20,11 +20,11 @@ English · [简体中文](README.zh-CN.md)
 <br>
 
 ```text
-● 老陈派给你  《提测》T2 事项T2        [我来办] [回复]
-● 轮到你 2 件，在办和其他 1 件          [展开]
+▌传球▐ ● 老陈派给你  《提测》T2 事项T2        [我来办] [回复]
+       ● 轮到你 2 件，在办和其他 1 件          [展开]
 ```
 
-<sub>The line that appears above the prompt, with wording taken from the tests; names and items are made up. The plugin speaks Chinese. First line: "Chen handed you T2 in the doc 'Hand-off to QA'", with the buttons "I'll do it" and "Reply". Second line: "2 items are waiting for you, 1 in progress or other", with "Show".</sub>
+<sub>The line that appears above the prompt, with wording taken from the tests; names and items are made up. The plugin speaks Chinese. The block at the start is its name, "Pass the ball". First line: "Chen handed you T2 in the doc 'Hand-off to QA'", with the buttons "I'll do it" and "Reply". Second line: "2 items are waiting for you, 1 in progress or other", with "Show".</sub>
 
 ## Contents
 

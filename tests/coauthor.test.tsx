@@ -2,11 +2,11 @@
 import { expect, test, type Engine } from 'claude-code/testing'
 
 import { plainText } from '../hooks/table'
-import { band, comment, doc, edit, START, world, xmlOf, type FakeDoc } from './fake'
+import { band, comment, doc, edit, START, world, xmlOf, type FakeDoc, TAG } from './fake'
 
 const lines = async ($: Engine) => {
   const ui = await band($)
-  const all = (await ui.findAll({ type: 'Text' })).map(t => t.text).filter(t => t !== '打开文档')
+  const all = (await ui.findAll({ type: 'Text' })).map(t => t.text).filter(t => t !== TAG && t !== '打开文档')
   await ui.unmount()
   return all
 }

@@ -3,11 +3,11 @@ import { expect, test, type Engine } from 'claude-code/testing'
 
 import { plainText } from '../hooks/table'
 import { newDoc } from '../hooks/turn'
-import { band, doc, edit, NOW, START, world, xmlOf, type FakeDoc } from './fake'
+import { band, doc, edit, NOW, START, world, xmlOf, type FakeDoc, TAG } from './fake'
 
 const lines = async ($: Engine) => {
   const ui = await band($)
-  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text).filter(t => t !== TAG)
   await ui.unmount()
   return texts
 }
@@ -51,7 +51,7 @@ test('av_pact_changed_before_click_is_not_agreed', async ($, on) => {
   d.rev += 1
   await click($, '可以')
   expect(d.pacts![0]!.confirm).toBe('未确认')
-  expect(log.toasts).toEqual(['没改成：《发版》的约定刚被改过，看一眼最新内容再点'])
+  expect(log.toasts).toEqual(['【传球】没改成：《发版》的约定刚被改过，看一眼最新内容再点'])
 })
 
 // U20 缺信息：退回，办事人不被打扰；两件事合成一次问

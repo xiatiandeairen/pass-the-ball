@@ -2,11 +2,11 @@
 import { expect, test, type Engine } from 'claude-code/testing'
 
 import { clockText } from '../hooks/docs'
-import { band, comment, doc, edit, NOW, START, world, type FakeDoc, type FakeRow } from './fake'
+import { band, comment, doc, edit, NOW, START, world, type FakeDoc, type FakeRow, TAG } from './fake'
 
 const lines = async ($: Engine) => {
   const ui = await band($)
-  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text).filter(t => t !== TAG)
   await ui.unmount()
   return texts
 }

@@ -65,6 +65,10 @@ const KINDS: Record<Item['kind'], { order: number; icon: string; isNews: boolean
   waiting: { order: 3, icon: '○', isNews: false },
 }
 
+/** 名字。提醒行上画成色块；弹出的、状态栏里的只能写字，用方括号括起来，一眼看出不是正文。 */
+const TAG = '传球'
+const PREFIX = `【${TAG}】`
+
 const items = atom({ plugin: 'pass-the-ball', key: 'items' } as const, [])
 /** 明细只在点开的这个会话里显示。 */
 const isOpen = atom({ plugin: 'pass-the-ball', key: 'isOpen' } as const, false)
@@ -228,10 +232,12 @@ const complaint = (box: Box): string | undefined => {
   return locked && `改不了《${locked.title}》，对方看不到你已收到（${reasonOf(locked.writeTrouble?.reason)}）`
 }
 
+const toast = ($: EngineInterface, text: string) => $.ui.toast(PREFIX + text)
+
 function say($: EngineInterface, text: string | undefined) {
   if (status === text) return
   status = text
-  $.ui.status(text)
+  $.ui.status(text && PREFIX + text)
 }
 
 async function show($: EngineInterface, box: Box) {
@@ -327,7 +333,7 @@ async function announce($: EngineInterface, box: Box, version: number, now: numb
   await show($, next)
   // 攒着的一起放出来，只弹一次。
   const fresh = news.filter(i => !box.notified.includes(i.key))
-  if (fresh.length > 0) await $.ui.notify(fresh.length === 1 ? fresh[0]!.text : `${fresh.length} 件：${fresh.map(i => cut(i.text, 40)).join('；')}`, { title: '轮到你了' }).catch(() => undefined)
+  if (fresh.length > 0) await $.ui.notify(fresh.length === 1 ? fresh[0]!.text : `${fresh.length} 件：${fresh.map(i => cut(i.text, 40)).join('；')}`, { title: `${PREFIX}轮到你了` }).catch(() => undefined)
   const docs = isSeen ? await markReceived($, next, now) : undefined
   if (docs) await $.store.set(boxKey(), { ...next, docs }, { ifVersion: saved.version })
   return true
@@ -512,9 +518,9 @@ async function press($: EngineInterface, item: Item, isStill: (r: Row) => boolea
     if (isDone) {
       pressed.set(item.key, await $.clock.now())
       await show($, (await loadBox($)).box)
-    } else $.ui.toast(`没改成：${item.where} ${row ? '刚被改过，看一眼最新内容再点' : '已经不在表里'}`)
+    } else toast($, `没改成：${item.where} ${row ? '刚被改过，看一眼最新内容再点' : '已经不在表里'}`)
   } catch (err) {
-    $.ui.toast(`没改成：${reasonOf(err)}`)
+    toast($, `没改成：${reasonOf(err)}`)
     return isPressed
   }
   checkLater($)
@@ -720,9 +726,9 @@ async function agree($: EngineInterface, item: Item) {
     const isDone = await inTime($, confirmPact($, d, item.row, p => isMyPact(p) && pactKey(d.slug, p) === item.key))
     // 设过的不再问。
     if (isDone && !(await loadSettings($)).docs[item.slug]) choosing = item.slug
-    if (!isDone) $.ui.toast(`没改成：${item.where}的约定刚被改过，看一眼最新内容再点`)
+    if (!isDone) toast($, `没改成：${item.where}的约定刚被改过，看一眼最新内容再点`)
   } catch (err) {
-    $.ui.toast(`没改成：${reasonOf(err)}`)
+    toast($, `没改成：${reasonOf(err)}`)
     return
   }
   checkLater($)
@@ -740,18 +746,18 @@ async function accept($: EngineInterface, item: Item) {
     // 没收到回音时再看一次：多半已经改成了，不能说没改，也不能漏了回对方。
     if (!(await revise().catch(revise))) {
       pressed.delete(item.key)
-      $.ui.toast(`没改：你那行的“${TERMS[talk.term]}”已经不是对方看到的样子，看一眼最新内容再定`)
+      toast($, `没改：你那行的“${TERMS[talk.term]}”已经不是对方看到的样子，看一眼最新内容再定`)
       checkLater($)
       return
     }
   } catch (err) {
     pressed.delete(item.key)
-    $.ui.toast(`没改成：${reasonOf(err)}`)
+    toast($, `没改成：${reasonOf(err)}`)
     return
   }
   // 显示没刷新成不要紧，下一轮会补上；对方那句一定要回。
   await loadBox($).then(({ box }) => show($, box)).catch(() => undefined)
-  await inTime($, replyTo($, d, thread, `可以，已经改成：${talk.to}`)).catch(err => $.ui.toast(`约定改好了，但没回上评论（${reasonOf(err)}），对方可能还不知道`))
+  await inTime($, replyTo($, d, thread, `可以，已经改成：${talk.to}`)).catch(err => toast($, `约定改好了，但没回上评论（${reasonOf(err)}），对方可能还不知道`))
   pressed.set(item.key, await $.clock.now())
   checkLater($)
 }
@@ -793,7 +799,7 @@ async function draftIt($: EngineInterface, item: Item) {
     await startDraft($, key, `问题：${thread ? [...thread.before, thread.last].map(x => `${x.name}：${x.text}`).join('\n') : (r?.topic.text ?? item.text)}\n\n来自协作文档《${d.title}》，内容如下，供参考：\n${text.slice(0, 20_000)}`)
   } catch (err) {
     await mark($, key, { draftingAt: undefined })
-    $.ui.toast(`没能起草：${reasonOf(err)}`)
+    toast($, `没能起草：${reasonOf(err)}`)
     await show($, (await loadBox($)).box)
   }
 }
@@ -1060,6 +1066,12 @@ export const register: Register = on => {
     if (e.props.hasSurvey || all.length === 0) return next(e)
     const { Box, Button, Link, Text } = $.ui.resolve(e)
     const fill = (text: string) => () => $.prompt.fill({ text })
+    const tagged = (rows: JSX.Element) => (
+      <Box gap="sm">
+        <Box flexShrink={0} alignSelf="flex-start" paddingX={1} backgroundColor="planMode"><Text color="inverseText" weight="semibold">{TAG}</Text></Box>
+        {rows}
+      </Box>
+    )
 
     const buttons = (i: Item) => {
       const button = (label: string, onPress: () => unknown) => <Button key={`${label}-${i.key}`} label={label} onPress={async () => { await onPress() }} />
@@ -1107,23 +1119,23 @@ export const register: Register = on => {
       const bad = rest.filter(i => i.kind === 'bad').length
       const others = rest.length - news - bad - waiting.length
       const parts = [news > 0 ? `轮到你 ${news} 件` : '', bad > 0 ? `⚠ ${bad} 处认不出` : '', others > 0 ? `在办和其他 ${others} 件` : '', ...waiting.map(i => i.text)].filter(Boolean)
-      return (
-        <Box flexDirection="column">
+      return tagged(
+        <Box flexDirection="column" flexGrow={1} flexShrink={1}>
           {urgent.map(line)}
           <Box key="folded" gap="sm">
             <Text wrap="truncate-end" dimColor={news + bad === 0}>{news > 0 ? '●' : '○'} {parts.join('，')}</Text>
             <Button key="open" label="展开" onPress={() => update($, isOpen, () => true)} />
           </Box>
-        </Box>
+        </Box>,
       )
     }
 
-    return (
-      <Box flexDirection="column">
+    return tagged(
+      <Box flexDirection="column" flexGrow={1} flexShrink={1}>
         {[...rows.slice(0, MAX_ROWS), ...waiting].map(line)}
         {rows.length > MAX_ROWS ? <Text dimColor>还有 {rows.length - MAX_ROWS} 件，问我“有什么要我办的”</Text> : null}
         {isUnfolded && all.length > 1 ? <Button key="fold" label="收起" onPress={() => update($, isOpen, () => false)} /> : null}
-      </Box>
+      </Box>,
     )
   })
 }

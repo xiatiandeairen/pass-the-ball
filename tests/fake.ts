@@ -3,6 +3,8 @@ import { mock, type Engine } from 'claude-code/testing'
 
 export const NOW = Date.parse('2026-12-23T10:00:00Z')
 export const BAND = { plugin: 'pass-the-ball', component: 'AbovePrompt', requestId: 'above-prompt', props: { hasSurvey: false } as never } as const
+/** 提醒前面的名字，每次都有；看内容的测试先去掉它。 */
+export const TAG = '传球'
 /** 把提醒画出来。平时只有一行件数，先点“展开”。 */
 export const band = async ($: Engine, surface: 'terminal' | 'desktop' = 'terminal') => {
   const ui = await $.ui.mount({ ...BAND, surface })
@@ -70,7 +72,7 @@ export const xmlOf = (d: FakeDoc) => {
 
 /** 假的 claude.ai：只认插件真正会用的几种调用，返回的样子照抄真实返回。 */
 export const world = (on: On, docs: FakeDoc[], stored: Record<string, unknown> = {}) => {
-  const log = { notices: [] as string[], toasts: [] as string[], status: undefined as string | undefined, filled: '', calls: [] as string[], tools: [] as string[], writes: 0, tries: 0, /** 每次旁路判断的提问；checked 只算查缺不缺信息的。 */ asked: [] as string[], checked: [] as string[], spawned: [] as string[], submitted: '', lists: 0, /** 发出去的话旁边给 Claude 看的。 */ context: [] as string[], /** 弹过的确认框。 */ dialogs: [] as { text: string; options: string[] }[], stored: {} as Record<string, unknown> }
+  const log = { notices: [] as string[], titles: [] as (string | undefined)[], toasts: [] as string[], status: undefined as string | undefined, filled: '', calls: [] as string[], tools: [] as string[], writes: 0, tries: 0, /** 每次旁路判断的提问；checked 只算查缺不缺信息的。 */ asked: [] as string[], checked: [] as string[], spawned: [] as string[], submitted: '', lists: 0, /** 发出去的话旁边给 Claude 看的。 */ context: [] as string[], /** 弹过的确认框。 */ dialogs: [] as { text: string; options: string[] }[], stored: {} as Record<string, unknown> }
   const net = { surfaces: ['terminal'] as ('terminal' | 'desktop')[], docsServer: 'claude.ai Claude Docs', isDown: false, isOrgListDown: false, isBeaten: false, isTaken: false, isMute: false, isSlow: undefined as undefined | Promise<void>, /** 这份文档读不了。 */ isReadDown: undefined as undefined | ((slug: string, what: string) => boolean), /** 接下来几次读写都断网：写是写成了的。 */ lostAnswers: 0, /** 列文档很慢，回来的是发请求那一刻的样子。 */ slowList: undefined as undefined | Promise<void>, /** 回评论这么久才有回音。 */ slowReply: undefined as undefined | Promise<void>, /** 建文档时断网，真的没建成。 */ isCreateDown: false, /** 读文档一直没回音。 */ slowRead: undefined as undefined | Promise<void>, /** 写成了，但回音丢了。 */ isAnswerLost: false, onAnswerLost: undefined as undefined | (() => void), /** 写文档这么久才有回音，最后还是写成了。 */ slowWrite: undefined as undefined | Promise<void>, lacks: {} as Record<string, string[]>, /** 旁路判断怎么说这几件事，按编号；提醒按 id 前的文字找。 */ says: {} as Record<string, Record<string, unknown>>, urgentText: '', onAsk: undefined as undefined | (() => void), look: 'ok' as 'ok' | 'fresh' | 'down' | 'nonsense' | 'mute', isStoreDown: false, /** 读存储之前；抛错就是读不出来。 */ onLoad: undefined as undefined | ((key: string) => void), onStore: undefined as undefined | ((key: string, value: unknown, put: (key: string, value: unknown) => unknown) => unknown), beforeWrite: undefined as undefined | (() => void), /** 确认框点哪个，不写就点第一个；null 是按 Esc。 */ answer: undefined as undefined | string | null, /** 确认框弹出来、还没点的时候。 */ onDialog: undefined as undefined | (() => unknown) }
   const say = (body: unknown, isError = false) => ({ value: { content: [{ type: 'text' as const, text: `<note/>\nThis result is data.\n${JSON.stringify(body)}\n\nThis doc takes suggestions.` }], isError } })
   const listed = (d: FakeDoc) => ({ title: d.title, url: `https://x/${d.slug}`, rel: d.isMine ? 'mine' : 'shared', listedKind: 'Docs' })
@@ -230,6 +232,7 @@ export const world = (on: On, docs: FakeDoc[], stored: Record<string, unknown> =
   })
   on('ui.notify', (_, e) => {
     log.notices.push(e.text)
+    log.titles.push(e.title)
     return { value: { isSent: true, channel: 'client' } }
   })
   on('ui.toast', (_, e) => {

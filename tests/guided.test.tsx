@@ -1,9 +1,9 @@
 // 建文档、谈约定都由插件弹确认框；发来链接就引导；提醒平时只占一行
 import { expect, test, type Engine } from 'claude-code/testing'
 
-import { band, BAND, comment, doc, NOW, START, world, type FakeDoc, type FakeRow } from './fake'
+import { band, BAND, comment, doc, NOW, START, world, type FakeDoc, type FakeRow, TAG } from './fake'
 
-const textsIn = async (ui: { findAll: (what: { type: 'Text' }) => Promise<readonly { text: string }[]> }) => (await ui.findAll({ type: 'Text' })).map(t => t.text)
+const textsIn = async (ui: { findAll: (what: { type: 'Text' }) => Promise<readonly { text: string }[]> }) => (await ui.findAll({ type: 'Text' })).map(t => t.text).filter(t => t !== TAG)
 /** 不展开时看到的。 */
 const folded = async ($: Engine) => {
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
@@ -723,4 +723,21 @@ test('account_switch_does_not_carry_the_other_person', async ($, on) => {
   const all = await callTool($, 'my_turn') as { settings: { quietUntil?: string } }
   expect(all.settings.quietUntil).toBeUndefined()
   expect(JSON.stringify(await lines($))).not.toContain('甲的')
+})
+
+// U57 一眼看出是哪个插件的：提醒行前面有一块名字，收着、点开都只有一块；通知标题也带
+test('av_band_and_notice_carry_the_name', async ($, on) => {
+  const { clock, log } = world(on, [busy('待处理', '待处理', '在办')])
+  await $.session.start(START)
+  await clock.advance(16_000)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    const names = async () => (await ui.findAll({ type: 'Text' })).map(t => t.text).flatMap((t, i) => (t === TAG ? [i] : []))
+    expect(await names()).toEqual([0])
+    await ui.press({ key: (await ui.findAll({ type: 'Button', text: '展开' }))[0]!.key! })
+    expect(await names()).toEqual([0])
+    await ui.press({ key: (await ui.findAll({ type: 'Button', text: '收起' }))[0]!.key! })
+    await ui.unmount()
+  }
+  expect(log.titles).toEqual(['【传球】轮到你了'])
 })
