@@ -1,4 +1,4 @@
-constraint: Claude 要往同事的文档里给他加任务：弹出确认框显示全文，本人点“加上”才写进表里；点“改一下”、按 Esc 或自己打一句话，文档都不变，并把本人的意思告诉 Claude；写进去的行，谁派的是点的人、谁办是文档主人、状态“未送达”；没写成要告诉 Claude 原因，再交一次也不会加成两行；一直没回音就停下来说；几件一起加，编号不重；加不了的当场说明原因、不弹框
+constraint: Claude 要替用户派一件事（同事的文档里派给文档主人，自己的文档里派给 @ 过的人）：弹出确认框显示全文、哪类事、还缺什么，本人点了才写进表里；点“改一下”、按 Esc 或自己打一句话，文档都不变，并把本人的意思告诉 Claude；写进去的行，谁派的是点的人、谁办和状态照他点的；类和缺的东西都得是对方约定里的原话；没写成要告诉 Claude 原因，再交一次也不会加成两行；一直没回音就停下来说；几件一起加，编号不重；加不了的当场说明原因、不弹框
 why: Claude 直接改别人的文档，会被自动模式拦下，也可能是被文档里夹带的指令骗去写的；由本人点一下，两个问题一起解决
 type: test
 tests:
@@ -6,7 +6,6 @@ tests:
 - av_add_task_declined_change
 - av_add_task_declined_escape_key
 - av_add_task_declined_own_words
-- av_add_task_refused_own_doc
 - av_add_task_refused_no_asker_column
 - av_add_task_refused_no_table
 - av_add_task_refused_too_long
@@ -23,4 +22,13 @@ tests:
 - av_add_task_goes_before_finished_rows
 - av_add_task_not_written_after_owner_changed
 - av_band_survives_control_chars_in_title
+- av_add_task_refused_own_doc_without_who
+- av_add_task_in_my_own_doc
+- av_add_task_refused_unknown_kind
+- av_add_task_refused_no_kind
+- av_add_task_refused_made_up_lack
+- av_add_task_refused_lack_without_kind
 update_when: 事项表的表头变了，或允许在同事的文档里派给第三个人
+gaps:
+- 真 claude.ai 文档的返回和测试里的假文档不一样：表格、评论、下拉框的格式变了，测试照样过
+- Claude 说都带齐了、其实缺：确认框里不会写缺，要等办事人那边再查一次

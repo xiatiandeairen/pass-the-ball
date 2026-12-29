@@ -1,4 +1,4 @@
-constraint: 替用户建协作文档：弹出确认框显示全文，点“创建”才建；按 Esc 或点“改一下”什么都没建；建好的文档有事项表、用户那行已确认的约定和选定的规矩，三种规矩写的话各不相同；内容没写全、或没收到回音时说清楚有没有建出来，不让直接再建一份；要建的内容不全或看不懂时不弹框；用户已经有自己的协作文档时，清单里一定看得到，还没看完就说还没看完
+constraint: 替用户建协作文档：说一句负责什么就够，其余用默认的；弹出确认框显示全文，点“创建”才建；按 Esc 或点“改一下”什么都没建；建好的文档有事项表、两张约定表（用户的已确认）和选定的规矩，三种规矩写的话各不相同；内容没写全、或没收到回音时说清楚有没有建出来，不让直接再建一份；要建的内容不全或看不懂时不弹框；用户已经有自己的协作文档时，清单里一定看得到，还没看完就说还没看完
 why: 文档一建出来就在用户账号里，建错建重要他自己去删；规矩没写进文档，别人的 Claude 就不知道怎么改正文
 type: test
 tests:
@@ -11,8 +11,6 @@ tests:
 - av_create_doc_refused_unknown_rule
 - av_create_doc_refused_unknown_holds
 - av_create_doc_refused_no_duty
-- av_create_doc_refused_no_when
-- av_create_doc_refused_no_needs
 - av_create_doc_refused_hidden_char
 - av_create_doc_refused_markup_title
 - av_create_doc_refused_unknown_remind
@@ -28,4 +26,9 @@ tests:
 - av_create_doc_not_confused_with_one_made_elsewhere
 - av_create_doc_not_confused_with_my_old_one
 - av_create_doc_late_answer_does_not_change_the_account_back
-update_when: 两张表的表头变了，或“别人怎么改正文”的选项变了
+- av_create_doc_refused_no_not
+- av_create_doc_refused_no_kinds
+- av_create_doc_refused_no_bring
+update_when: 几张表的表头变了，或“别人怎么改正文”的选项变了
+gaps:
+- 真 claude.ai 文档的返回和测试里的假文档不一样：表格、评论、下拉框的格式变了，测试照样过

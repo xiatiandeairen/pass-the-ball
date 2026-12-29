@@ -1,20 +1,14 @@
 // 说一句话就去掉提醒：只去掉几条，或整份文档不再看
 import { expect, test, type Engine } from 'claude-code/testing'
 
-import { band, comment, doc, edit, START, world, type FakeDoc, type FakeRow, TAG } from './fake'
+import { comment, doc, edit, type FakeDoc, type FakeRow, lines, START, world } from './fake'
 
-const lines = async ($: Engine) => {
-  const ui = await band($)
-  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text).filter(t => t !== TAG)
-  await ui.unmount()
-  return texts
-}
 type Report = { error?: string; items: { key: string; text: string }[]; docs: { doc: string; isIgnored?: boolean }[]; ignored: { docs: { doc: string; title?: string }[]; items: { key: string; text: string }[] } }
 const callTool = async ($: Engine, name: string, input: Record<string, unknown> = {}) => JSON.parse(((await $.tool.call({ tool: `mcp__pass-the-ball__${name}`, ...input } as never)) as unknown as { result: string }).result) as Report
-const ignore = ($: Engine, input: Record<string, unknown>) => callTool($, 'my_turn_ignore', input)
+const ignore = ($: Engine, input: Record<string, unknown>) => callTool($, 'ignore', input)
 const row = (no: string, who: string, state: string, reply = ''): FakeRow => ({ no, topic: `事项${no}`, who, state, reply })
-const pact = (who: string, confirm: string) => ({ who, duty: '测试', when: '修好了要验证', needs: '版本', confirm })
-const quick = (...slugs: string[]) => ({ 'settings:guest': { docs: Object.fromEntries(slugs.map(slug => [slug, { when: 'now', fact: 'draft', plan: 'draft' }])) } })
+const pact = (who: string, confirm: string) => ({ who, duty: '测试', needs: '版本', confirm })
+const quick = (...slugs: string[]) => ({ 'settings:guest': { docs: Object.fromEntries(slugs.map(slug => [slug, { when: 'now' }])) } })
 
 // 没有“知道了”按钮的几类也能去掉；没说到的那条留着
 test('ignore_items_of_any_kind_and_keep_the_rest', async ($, on) => {
@@ -22,7 +16,7 @@ test('ignore_items_of_any_kind_and_keep_the_rest', async ($, on) => {
   const { clock, log } = world(on, [d], quick('提测'))
   await $.session.start(START)
   await clock.advance(16_000)
-  const { items } = await callTool($, 'my_turn')
+  const { items } = await callTool($, 'list')
   expect(items.length).toBe(4)
   const rest = items.filter(i => i.text.includes('T3'))
   const writes = log.writes
@@ -30,7 +24,7 @@ test('ignore_items_of_any_kind_and_keep_the_rest', async ($, on) => {
   expect(after.items.map(i => i.key)).toEqual(rest.map(i => i.key))
   expect(after.ignored.items.length).toBe(3)
   await clock.advance(24_000)
-  expect(await lines($)).toEqual(['○ 在办  《提测》T3 事项T3'])
+  expect(await lines($)).toEqual(['在办 · 老陈 · 提测 T3：事项T3'])
   // 只在我这里去掉，文档不动。
   expect(log.writes).toBe(writes)
 })
@@ -42,11 +36,11 @@ test('ignore_item_comes_back_when_something_new_happens', async ($, on) => {
   await clock.advance(6_000)
   comment(d, 'T1', '老陈', '进展怎么样')
   await clock.advance(24_000)
-  await ignore($, { items: (await callTool($, 'my_turn')).items.map(i => i.key) })
+  await ignore($, { items: (await callTool($, 'list')).items.map(i => i.key) })
   expect(await lines($)).toEqual([])
   comment(d, 'T1', '老陈', '今天能好吗')
   await clock.advance(24_000)
-  expect(await lines($)).toEqual(['● 老陈评论  《提测》T1：今天能好吗'])
+  expect(await lines($)).toEqual(['评论 · 老陈 · 提测 T1：今天能好吗'])
 })
 
 test('ignore_items_can_be_undone', async ($, on) => {
@@ -55,7 +49,7 @@ test('ignore_items_can_be_undone', async ($, on) => {
   await $.session.start(START)
   await clock.advance(16_000)
   const before = await lines($)
-  const { ignored } = await ignore($, { items: (await callTool($, 'my_turn')).items.map(i => i.key) })
+  const { ignored } = await ignore($, { items: (await callTool($, 'list')).items.map(i => i.key) })
   expect(await lines($)).toEqual([])
   const after = await ignore($, { items: [ignored.items[0]!.key], undo: true })
   expect(after.ignored.items.map(i => i.key)).toEqual([ignored.items[1]!.key])
@@ -77,7 +71,7 @@ test('ignore_doc_stays_quiet_and_never_looks_received', async ($, on) => {
   d.rev += 1
   comment(d, 'T1', '老陈', '进展怎么样')
   await clock.advance(120_000)
-  expect(await lines($)).toEqual(['○ 在办  《提测》T1 事项T1'])
+  expect(await lines($)).toEqual(['在办 · 老陈 · 提测 T1：事项T1'])
   expect(log.notices).toEqual([])
   expect(d.rows[1]!.state).toBe('未送达')
   expect(log.calls.slice(calls).filter(c => c.endsWith(':样例'))).toEqual([])
@@ -96,7 +90,7 @@ test('ignore_doc_undone_tells_what_was_missed', async ($, on) => {
   expect(await lines($)).toEqual([])
   await ignore($, { doc: '提测', undo: true })
   await clock.advance(24_000)
-  expect((await lines($)).sort()).toEqual(['● 老陈派给你  《提测》T2 事项T2', '● 老陈评论  《提测》T1：进展怎么样', '○ 在办  《提测》T1 事项T1'].sort())
+  expect((await lines($)).sort()).toEqual(['要办 · 老陈 · 提测 T2：事项T2', '评论 · 老陈 · 提测 T1：进展怎么样', '在办 · 老陈 · 提测 T1：事项T1'].sort())
   expect(log.notices.length).toBeGreaterThan(0)
   expect(d.rows[1]!.state).toBe('待处理')
 })
@@ -118,7 +112,7 @@ test('ignore_doc_problems_are_not_reported', async ($, on) => {
   await clock.advance(60_000)
   expect(log.status).toBe(undefined)
   await clock.advance(340_000)
-  const { ignored, docs: seen } = await callTool($, 'my_turn')
+  const { ignored, docs: seen } = await callTool($, 'list')
   expect(ignored.docs).toEqual([])
   expect(seen.map(x => x.doc)).toEqual(['提测'])
 })
@@ -129,23 +123,23 @@ test('ignore_doc_ends_when_i_set_how_it_reminds_me', async ($, on) => {
   await $.session.start(START)
   await clock.advance(16_000)
   await ignore($, { doc: '提测' })
-  await callTool($, 'my_turn_settings', { quietUntil: '23:00' })
-  expect((await callTool($, 'my_turn')).ignored.docs.length).toBe(1)
-  await callTool($, 'my_turn_settings', { doc: '提测', preset: '盯紧' })
-  expect((await callTool($, 'my_turn')).ignored.docs).toEqual([])
-  expect(await lines($)).toEqual(['○ 在办  《提测》T1 事项T1'])
+  await callTool($, 'settings', { quietUntil: '23:00' })
+  expect((await callTool($, 'list')).ignored.docs.length).toBe(1)
+  await callTool($, 'settings', { doc: '提测', preset: '盯紧' })
+  expect((await callTool($, 'list')).ignored.docs).toEqual([])
+  expect(await lines($)).toEqual(['在办 · 老陈 · 提测 T1：事项T1'])
 })
 
 test('ignore_refuses_what_it_cannot_find', async ($, on) => {
   const { clock } = world(on, [doc('提测', false, [row('T1', '@我', '在办')])])
   await $.session.start(START)
   await clock.advance(16_000)
-  const [one] = (await callTool($, 'my_turn')).items
+  const [one] = (await callTool($, 'list')).items
   for (const input of [{}, { items: [] }, { items: 'T1' }, { doc: '提测', items: [one!.key] }, { items: [one!.key, '没有这条'] }, { doc: '没有这份' }, { items: [one!.key], undo: true }, { doc: '提测', undo: true }]) {
     expect(typeof (await ignore($, input)).error).toBe('string')
   }
-  expect(await lines($)).toEqual(['○ 在办  《提测》T1 事项T1'])
-  expect((await callTool($, 'my_turn')).ignored).toEqual({ docs: [], items: [] })
+  expect(await lines($)).toEqual(['在办 · 老陈 · 提测 T1：事项T1'])
+  expect((await callTool($, 'list')).ignored).toEqual({ docs: [], items: [] })
 })
 
 // 办过的事不留在“忽略了哪些”里
@@ -154,10 +148,10 @@ test('ignore_list_only_shows_what_would_still_remind', async ($, on) => {
   const { clock } = world(on, [d])
   await $.session.start(START)
   await clock.advance(16_000)
-  await ignore($, { items: (await callTool($, 'my_turn')).items.map(i => i.key) })
+  await ignore($, { items: (await callTool($, 'list')).items.map(i => i.key) })
   edit(d, 'T1', { state: '已完成' })
   await clock.advance(24_000)
-  expect((await callTool($, 'my_turn')).ignored.items).toEqual([])
+  expect((await callTool($, 'list')).ignored.items).toEqual([])
 })
 
 // 状态没变、内容改了，也是新动静
@@ -166,19 +160,19 @@ test('ignore_item_comes_back_when_its_words_change', async ($, on) => {
   const { clock } = world(on, [d], quick('提测'))
   await $.session.start(START)
   await clock.advance(16_000)
-  const { items } = await callTool($, 'my_turn')
+  const { items } = await callTool($, 'list')
   expect(items.length).toBe(2)
   await ignore($, { items: items.map(i => i.key) })
   await clock.advance(24_000)
   expect(await lines($)).toEqual([])
   edit(d, 'T1', { reply: '修不了' })
   await clock.advance(12_000)
-  expect(await lines($)).toEqual(['● 小李回复了  《提测》T1：修不了'])
+  expect(await lines($)).toEqual(['要确认 · 小李 · 提测 T1：回复：修不了 / 事项：事项T1'])
   edit(d, 'T2', { topic: '换成另一件' })
   await clock.advance(12_000)
   expect((await lines($)).length).toBe(2)
   // 改过之后再去掉，还是去得掉。
-  await ignore($, { items: (await callTool($, 'my_turn')).items.map(i => i.key) })
+  await ignore($, { items: (await callTool($, 'list')).items.map(i => i.key) })
   expect(await lines($)).toEqual([])
 })
 
@@ -192,22 +186,22 @@ test('ignore_doc_missing_from_the_list_for_a_while_keeps_its_history', async ($,
   edit(d, 'T1', { state: '待处理' })
   d.isUnlisted = true
   await clock.advance(24_000)
-  expect((await callTool($, 'my_turn')).ignored.docs.length).toBe(1)
+  expect((await callTool($, 'list')).ignored.docs.length).toBe(1)
   d.isUnlisted = false
   await clock.advance(12_000)
   await ignore($, { doc: '提测', undo: true })
   await clock.advance(24_000)
-  expect((await lines($)).filter(x => x.includes('说不行')).length).toBe(1)
+  expect((await lines($)).filter(x => x.includes('：不行')).length).toBe(1)
 })
 
 // 正在看缺不缺信息的时候说不看了：不退回、不代答、不标收到
-for (const says of [{ missing: ['版本'] }, { about: 'fact', quote: '明天出包', draft: '明天' }]) test(`ignore_doc_while_a_task_is_being_checked_${says.missing ? 'returns' : 'answers'}_nothing`, async ($, on) => {
+for (const says of [{ kind: '修 bug', missing: ['版本'] }, { kind: '修 bug', mine: false, quote: '明天出包', draft: '明天' }]) test(`ignore_doc_while_a_task_is_being_checked_${says.missing ? 'returns' : 'answers'}_nothing`, async ($, on) => {
   const d: FakeDoc = { ...doc('提测', false, [row('T1', '@我', '在办')]), body: '明天出包', pacts: [pact('@老陈', '已确认'), pact('@我', '已确认')] }
-  const { clock, log, net } = world(on, [d], { 'settings:guest': { docs: { 提测: { when: 'now', fact: 'auto', plan: 'draft' } } } })
+  const { clock, log, net } = world(on, [d], { 'settings:guest': { docs: { 提测: { when: 'now', kinds: { '修 bug': { how: 'auto' } } } } } })
   await $.session.start(START)
   await clock.advance(16_000)
   net.says = { T2: says }
-  const settings = { docs: { 提测: { when: 'now', fact: 'auto', plan: 'draft' } }, ignored: ['提测'] }
+  const settings = { docs: { 提测: { when: 'now', kinds: { '修 bug': { how: 'auto' } } } }, ignored: ['提测'] }
   let isAsked = false
   net.onStore = async (key, _value, put) => {
     // 别的窗口里说的：判断已经开始，设置这时候才存进来。
@@ -242,7 +236,7 @@ test('ignore_doc_is_not_sent_to_the_model', async ($, on) => {
   const { clock, log, net } = world(on, [d], quick('提测'))
   net.surfaces = []
   await $.session.start(START)
-  await callTool($, 'my_turn')
+  await callTool($, 'list')
   await ignore($, { doc: '提测' })
   net.surfaces = ['terminal']
   await clock.advance(30_000)
@@ -252,10 +246,10 @@ test('ignore_doc_is_not_sent_to_the_model', async ($, on) => {
 // 还攒着没叫我的也能去掉
 test('ignore_items_still_waiting_for_their_time', async ($, on) => {
   const d = doc('提测', false, [row('T1', '@我', '待处理')])
-  const { clock } = world(on, [d], { 'settings:guest': { docs: { 提测: { when: ['23:30'], fact: 'draft', plan: 'draft' } } } })
+  const { clock } = world(on, [d], { 'settings:guest': { docs: { 提测: { when: ['23:30'] } } } })
   await $.session.start(START)
   await clock.advance(16_000)
-  const { items } = await callTool($, 'my_turn')
+  const { items } = await callTool($, 'list')
   expect(items.length).toBe(1)
   expect((await ignore($, { items: items.map(i => i.key) })).items).toEqual([])
   expect(await lines($)).toEqual([])
@@ -265,12 +259,12 @@ test('ignore_at_the_same_time_loses_nothing', async ($, on) => {
   const { clock } = world(on, [doc('甲', false, [row('T1', '@我', '在办'), row('T2', '@我', '在办')]), doc('乙', false, [row('T1', '@我', '在办')])])
   await $.session.start(START)
   await clock.advance(16_000)
-  const { items } = await callTool($, 'my_turn')
+  const { items } = await callTool($, 'list')
   await Promise.all([ignore($, { doc: '甲' }), ignore($, { doc: '乙' })])
-  expect((await callTool($, 'my_turn')).ignored.docs.map(x => x.doc).sort()).toEqual(['乙', '甲'].sort())
+  expect((await callTool($, 'list')).ignored.docs.map(x => x.doc).sort()).toEqual(['乙', '甲'].sort())
   await Promise.all([ignore($, { doc: '甲', undo: true }), ignore($, { doc: '乙', undo: true })])
   await Promise.all(items.map(i => ignore($, { items: [i.key] })))
-  expect((await callTool($, 'my_turn')).ignored.items.length).toBe(3)
+  expect((await callTool($, 'list')).ignored.items.length).toBe(3)
 })
 
 // 发来不看的文档的链接，不拉着我去谈约定
@@ -296,5 +290,5 @@ test('ignore_finished_doc_missing_from_the_list_for_a_while_is_remembered', asyn
   await ignore($, { doc: '提测' })
   d.isUnlisted = true
   await clock.advance(24_000)
-  expect((await callTool($, 'my_turn')).ignored.docs.map(x => x.doc)).toEqual(['提测'])
+  expect((await callTool($, 'list')).ignored.docs.map(x => x.doc)).toEqual(['提测'])
 })

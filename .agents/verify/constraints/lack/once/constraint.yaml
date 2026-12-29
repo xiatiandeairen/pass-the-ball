@@ -1,4 +1,4 @@
-constraint: 同一件事最多退回一次：退回后再发，不管隔多久、齐不齐，办事人一定收到提醒
+constraint: 同一件事最多退回一次：退回后再发，不管隔多久、齐不齐，办事人一定收到提醒；派的人写明“还缺什么、照样派”的，一次都不退
 why: 两边的 Claude 可能对“齐不齐”看法不同，来回踢的话事情一直到不了人手里
 type: test
 tests:
@@ -8,3 +8,7 @@ tests:
 - av_lack_resent_right_after_return
 - av_lack_return_recorded_halfway
 - av_lack_resend_marks_an_empty_reply
+- av_sent_anyway_always_arrives
+- av_lacking_task_sent_anyway
+gaps:
+- 真 claude.ai 文档的返回和测试里的假文档不一样：表格、评论、下拉框的格式变了，测试照样过

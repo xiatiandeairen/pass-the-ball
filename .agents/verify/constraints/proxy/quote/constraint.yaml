@@ -18,3 +18,6 @@ tests:
 - av_answer_not_sent_when_quote_is_second_sentence_somebody_said
 - av_answer_not_sent_when_quote_is_asked_with_its_question_mark
 update_when: 能直接答的范围变了
+gaps:
+- 模型判断错了类别或缺不缺：测试里判断结果是写死的，只守判断之后怎么做
+- 一句话本身完整、放在上下文里却是另一个意思

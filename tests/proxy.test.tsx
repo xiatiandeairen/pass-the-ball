@@ -3,27 +3,15 @@ import { expect, test, type Engine } from 'claude-code/testing'
 
 import { clockText } from '../hooks/docs'
 import { changeSettings, NO_SETTINGS, type Setting } from '../hooks/settings'
-import { band, comment, doc, edit, NOW, START, world, type FakeDoc, TAG } from './fake'
+import { buttons, click, comment, doc, edit, type FakeDoc, lines, NOW, START, world } from './fake'
 
-const texts = async ($: Engine, type: 'Text' | 'Button') => {
-  const ui = await band($)
-  const all = (await ui.findAll({ type })).map(t => t.text).filter(t => t !== TAG)
-  await ui.unmount()
-  return all
-}
-const lines = ($: Engine) => texts($, 'Text')
-const click = async ($: Engine, label: string) => {
-  const ui = await band($)
-  await ui.press({ key: (await ui.findAll({ type: 'Button', text: label })).find(b => b.text === label)!.key! })
-  await ui.unmount()
-}
 const row = (no: string, who: string, state: string, reply = '') => ({ no, topic: `事项${no}`, who, state, reply })
 const BODY = '提测包是 2.0.0 (118)，明天出'
-const theirs = (...rows: ReturnType<typeof row>[]): FakeDoc => ({ ...doc('发版', false, rows), body: BODY })
-const set = (s: Partial<Setting>, more = {}) => ({ 'settings:guest': { docs: { 发版: { when: 'now', fact: 'draft', plan: 'draft', ...s } }, ...more } })
-const AUTO = set({ fact: 'auto' })
-const FACT = { about: 'fact', quote: BODY, draft: '包是 118' }
-const change = ($: Engine, input: Record<string, unknown>) => $.tool.call({ tool: 'mcp__pass-the-ball__my_turn_settings', ...input } as never) as unknown as Promise<{ result: string }>
+const theirs = (...rows: ReturnType<typeof row>[]): FakeDoc => ({ ...doc('发版', false, rows), body: BODY, pacts: [{ who: '@我', duty: 'iOS', confirm: '已确认', kinds: [{ name: '问进度', bring: '' }] }] })
+const set = (s: Partial<Setting>, more = {}) => ({ 'settings:guest': { docs: { 发版: { when: 'now', ...s } }, ...more } })
+const AUTO = set({ kinds: { 问进度: { how: 'auto' } } })
+const FACT = { kind: '问进度', mine: false, quote: BODY, draft: '包是 118' }
+const change = ($: Engine, input: Record<string, unknown>) => $.tool.call({ tool: 'mcp__pass-the-ball__settings', ...input } as never) as unknown as Promise<{ result: string }>
 const MIN = 60_000
 
 // S5 设了直接答、文档里有原话：贴原文，不弹通知，只留一行灰字
@@ -34,7 +22,7 @@ test('av_answer_quotes_the_doc_without_disturbing', async ($, on) => {
   await $.session.start(START)
   await clock.advance(16_000)
   expect(d.rows[0]).toMatchObject({ state: '待确认', reply: `agent：${BODY}` })
-  expect(await lines($)).toEqual([`○ 代答了  《发版》T1：${BODY}`])
+  expect(await lines($)).toEqual([`代答 · 老陈 · 发版 T1：agent 代答：${BODY} / 事项：事项T1`])
   expect(log.notices).toEqual([])
   await click($, '知道了')
   expect(await lines($)).toEqual([])
@@ -48,18 +36,18 @@ for (const [name, quote] of [['made_up', '提测包是 2.0.1 (121)'], ['the_ques
   await $.session.start(START)
   await clock.advance(16_000)
   expect(d.rows[0]).toMatchObject({ state: '待处理', reply: '' })
-  expect(await lines($)).toEqual(['● 老陈问你  《发版》T1 事项T1  草稿：包是 118'])
+  expect(await lines($)).toEqual(['要办 · 老陈 · 发版 T1：事项T1 / 草稿：包是 118'])
 })
 
 // U24 判为要本人的：就算给了原话和草稿也不代答，也不显示草稿
 test('av_answer_never_for_things_that_need_me', async ($, on) => {
   const d = theirs(row('T1', '@我', '未送达'))
   const { clock, net } = world(on, [d], AUTO)
-  net.says = { T1: { ...FACT, about: 'mine' } }
+  net.says = { T1: { ...FACT, mine: true } }
   await $.session.start(START)
   await clock.advance(16_000)
   expect(d.rows[0]).toMatchObject({ state: '待处理', reply: '' })
-  expect(await lines($)).toEqual(['● 老陈派给你  《发版》T1 事项T1'])
+  expect(await lines($)).toEqual(['要办 · 老陈 · 发版 T1：事项T1'])
 })
 
 // U24.1 回复格里已经有话：不代答，免得盖掉
@@ -82,7 +70,7 @@ test('av_answer_asker_wants_me', async ($, on) => {
   edit(d, 'T1', { state: '未送达', reply: '找本人' })
   await clock.advance(16_000)
   expect(d.rows[0]).toMatchObject({ state: '待处理', reply: '找本人' })
-  expect(await lines($)).toEqual(['● 老陈要你本人看  《发版》T1 事项T1'])
+  expect(await lines($)).toEqual(['要办 · 老陈 · 发版 T1：事项T1（老陈要本人看）'])
   expect(log.asked.length).toBe(1)
   // 就算对方把“找本人”三个字删了再派，也不再代答。
   edit(d, 'T1', { state: '未送达', reply: '' })
@@ -103,7 +91,7 @@ test('av_answer_in_person_is_known_on_another_computer', async ($, on) => {
   const { clock, log } = world(on, [d], AUTO)
   await $.session.start(START)
   await clock.advance(16_000)
-  expect([log.asked.length, await lines($)]).toEqual([0, ['● 老陈要你本人看  《发版》T1 事项T1']])
+  expect([log.asked.length, await lines($)]).toEqual([0, ['要办 · 老陈 · 发版 T1：事项T1（老陈要本人看）']])
 })
 
 // U24.3 我点改一下，同样收回；对方在网页里直接打回也一样
@@ -116,7 +104,7 @@ for (const how of ['me', 'web'] as const) test(`av_answer_corrected_by_${how}`, 
   if (how === 'me') await click($, '改一下')
   else edit(d, 'T1', { state: '待处理' })
   await clock.advance(16_000)
-  expect((log.stored['settings:guest'] as { docs: Record<string, Setting> }).docs['发版']!.fact).toBe('draft')
+  expect((log.stored['settings:guest'] as { docs: Record<string, Setting> }).docs['发版']!.kinds).toEqual({ 问进度: { how: 'draft' } })
   if (how === 'me') expect([log.filled, await lines($)]).toEqual(['回复《发版》T1改成：', []])
 })
 
@@ -126,8 +114,8 @@ test('answer_asker_side_buttons', async ($, on) => {
   const { clock } = world(on, [d])
   await $.session.start(START)
   await clock.advance(6_000)
-  expect(await lines($)).toEqual(['● 小王的 agent 代答了  《发版》T1：提测包是 2.0.0 (118)'])
-  expect(await texts($, 'Button')).toEqual(['可以', '找本人'])
+  expect(await lines($)).toEqual(['要确认 · 小王 · 发版 T1：agent 代答：提测包是 2.0.0 (118) / 事项：事项T1'])
+  expect(await buttons($)).toEqual(['可以', '找本人'])
   await click($, '找本人')
   expect(d.rows[0]).toMatchObject({ state: '未送达', reply: '找本人' })
 })
@@ -164,13 +152,13 @@ test('draft_sent_three_times_offers_auto', async ($, on) => {
     if (no !== 'T1') d.rows.push(row(no, '@我', '未送达'))
     d.rev += 1
     await clock.advance(16_000)
-    expect((await lines($)).filter(l => l.includes('以后')).length).toBe(0)
+    expect((await lines($)).filter(l => l.startsWith('建议')).length).toBe(0)
     await click($, '发')
     expect(d.rows.at(-1)).toMatchObject({ state: '待确认', reply: '包是 118' })
   }
   expect((await lines($)).length).toBe(1)
-  await click($, '以后直接答')
-  expect((log.stored['settings:guest'] as { docs: Record<string, Setting> }).docs['发版']).toMatchObject({ when: 'now', fact: 'auto', plan: 'draft' })
+  await click($, '好')
+  expect((log.stored['settings:guest'] as { docs: Record<string, Setting> }).docs['发版']).toEqual({ when: 'now', kinds: { 问进度: { how: 'auto' } } })
   expect(await lines($)).toEqual([])
 })
 
@@ -181,11 +169,11 @@ test('draft_streak_broken_by_my_own_answer', async ($, on) => {
   net.says = { T1: FACT, T2: FACT, T3: FACT }
   await $.session.start(START)
   await clock.advance(16_000)
-  await click($, '我来答')
+  await click($, '自己答')
   await click($, '发')
   await click($, '发')
   expect(d.rows.filter(r => r.state === '待确认').length).toBe(2)
-  expect((await lines($)).filter(l => l.includes('以后')).length).toBe(0)
+  expect((await lines($)).filter(l => l.startsWith('建议')).length).toBe(0)
 })
 
 // S5 草稿要改，或我自己答：填进输入框，不写文档；不算“没改就发”
@@ -197,9 +185,9 @@ test('draft_edit_or_take_over_writes_nothing', async ($, on) => {
   await clock.advance(16_000)
   await click($, '改')
   expect(log.filled).toBe('回复《发版》T1：包是 118')
-  await click($, '我来答')
+  await click($, '自己答')
   expect(log.filled).toBe('回复《发版》T1：')
-  expect(await lines($)).toEqual(['● 老陈派给你  《发版》T1 事项T1'])
+  expect(await lines($)).toEqual(['要办 · 老陈 · 发版 T1：事项T1'])
   expect(d.rows[0]).toMatchObject({ state: '待处理', reply: '' })
 })
 
@@ -219,16 +207,16 @@ test('av_draft_not_sent_over_new_words', async ($, on) => {
 test('draft_by_background_comes_back_to_the_line', async ($, on) => {
   const d = theirs(row('T1', '@我', '未送达'))
   const { clock, log, net } = world(on, [d], set({}))
-  net.says = { T1: { about: 'plan' } }
+  net.says = { T1: { kind: '问进度', mine: false } }
   await $.session.start(START)
   await clock.advance(16_000)
-  expect(await lines($)).toEqual(['● 老陈问你  《发版》T1 事项T1  文档里没写'])
-  await click($, '帮我起草')
-  expect(await lines($)).toEqual(['● 老陈问你  《发版》T1 事项T1  正在起草…'])
+  expect(await lines($)).toEqual(['要办 · 老陈 · 发版 T1：事项T1 / 文档里没写答案'])
+  await click($, '起草')
+  expect(await lines($)).toEqual(['要办 · 老陈 · 发版 T1：事项T1 / 正在起草…'])
   expect([log.spawned.length, log.spawned[0]!.includes('事项T1')]).toEqual([1, true])
   const report = { agentId: 'bg-1', subagentType: 'pass-the-ball:drafter', provider: { kind: 'plugin', name: 'pass-the-ball' }, status: 'completed', text: '好的\n{"draft":"会提示重试","basis":"Login.swift:20"}' }
   expect(await $.agent.report(report as never)).toMatchObject({ consumed: '草稿放到提醒行上了' })
-  expect(await lines($)).toEqual(['● 老陈问你  《发版》T1 事项T1  草稿：会提示重试（依据：Login.swift:20）'])
+  expect(await lines($)).toEqual(['要办 · 老陈 · 发版 T1：事项T1 / 草稿：会提示重试（依据：Login.swift:20）'])
   expect([log.submitted, log.notices.length]).toEqual(['', 1])
 })
 
@@ -236,15 +224,15 @@ test('draft_by_background_comes_back_to_the_line', async ($, on) => {
 test('draft_by_background_finds_nothing', async ($, on) => {
   const d = theirs(row('T1', '@我', '未送达'))
   const { clock, net } = world(on, [d], set({}))
-  net.says = { T1: { about: 'plan' } }
+  net.says = { T1: { kind: '问进度', mine: false } }
   on('agent.report', () => ({ text: '原样' }) as never)
   await $.session.start(START)
   await clock.advance(16_000)
-  await click($, '帮我起草')
+  await click($, '起草')
   const report = { agentId: 'bg-9', subagentType: 'Explore', provider: { kind: 'engine' }, status: 'completed', text: '别人的' }
   expect(await $.agent.report(report as never)).toEqual({ text: '原样' })
   await $.agent.report({ ...report, agentId: 'bg-1', subagentType: 'pass-the-ball:drafter', status: 'failed', text: '{"draft":"半截"}' } as never)
-  expect(await lines($)).toEqual(['● 老陈问你  《发版》T1 事项T1  没查到：没查出结果'])
+  expect(await lines($)).toEqual(['要办 · 老陈 · 发版 T1：事项T1 / 没查到：没查出结果'])
 })
 
 // U25 攒到固定时间：没到不弹，留一行灰字，告诉对方大概什么时候看；到点弹一次
@@ -255,11 +243,11 @@ test('av_timing_holds_until_the_set_time', async ($, on) => {
   await $.session.start(START)
   await clock.advance(3 * MIN)
   expect(log.notices).toEqual([])
-  expect(await lines($)).toEqual([`○ 攒着 2 件，${at} 叫你`])
+  expect(await lines($)).toEqual([`攒着 2 件，${at} 叫`])
   expect(d.rows.map(r => [r.state, r.reply])).toEqual([['待处理', `agent：已收到，预计 ${at} 看`], ['待处理', '先看这个']])
   await clock.advance(1.5 * MIN)
   expect(log.notices.length).toBe(1)
-  expect(log.notices[0]).toContain('2 件：')
+  expect(log.notices[0]).toBe('要办 2')
   expect((await lines($)).length).toBe(2)
 })
 
@@ -268,11 +256,11 @@ test('av_timing_urgent_breaks_through', async ($, on) => {
   const at = clockText(NOW + 4 * MIN)
   const d = theirs(row('T1', '@我', '未送达'), row('T2', '@我', '未送达'))
   const { clock, log, net } = world(on, [d], set({ when: [at], urgent: '提到闪退的' }, { quietUntil: NOW + 3 * MIN }))
-  net.says = { T1: { about: 'mine', urgent: true } }
+  net.says = { T1: { mine: true, urgent: true } }
   await $.session.start(START)
   await clock.advance(16_000)
-  expect(log.notices).toEqual(['老陈派给你  《发版》T1 事项T1'])
-  expect(await lines($)).toEqual(['● 老陈派给你  《发版》T1 事项T1', `○ 攒着 1 件，${at} 叫你`])
+  expect(log.notices).toEqual(['要办 · 老陈 · 发版 T1'])
+  expect(await lines($)).toEqual(['要办 · 老陈 · 发版 T1：事项T1', `攒着 1 件，${at} 叫`])
   expect(log.asked[0]).toContain('马上叫我="提到闪退的"')
 })
 
@@ -280,11 +268,11 @@ test('av_timing_urgent_breaks_through', async ($, on) => {
 test('av_timing_urgent_is_first_in_line', async ($, on) => {
   const d = theirs(...['T1', 'T2', 'T3', 'T4', 'T5'].map(no => row(no, '@我', '未送达')))
   const { clock, net } = world(on, [d], set({ urgent: '提到闪退的' }))
-  net.says = { T5: { about: 'mine', urgent: true } }
+  net.says = { T5: { mine: true, urgent: true } }
   await $.session.start(START)
   await clock.advance(16_000)
-  const first = (await lines($)).filter(l => l.startsWith('●'))
-  expect([first.length, first[0]]).toEqual([3, '● 老陈派给你  《发版》T5 事项T5'])
+  const first = (await lines($)).filter(l => l.startsWith('要办'))
+  expect([first.length, first[0]]).toEqual([3, '要办 · 老陈 · 发版 T5：事项T5'])
 })
 
 // U25.2 评论、回复也算：设了例外的，攒着时看一眼急不急
@@ -299,8 +287,8 @@ test('av_timing_urgent_comment_breaks_through', async ($, on) => {
   comment(d, 'T1', '小王', '又闪退了')
   comment(d, 'T2', '小王', '文案定了吗')
   await clock.advance(26_000)
-  expect(log.notices).toEqual(['小王评论  《发版》T1：又闪退了'])
-  expect((await lines($)).at(-1)).toBe(`○ 攒着 1 件，${at} 叫你`)
+  expect(log.notices).toEqual(['评论 · 小王 · 发版 T1'])
+  expect((await lines($)).at(-1)).toBe(`攒着 1 件，${at} 叫`)
   // 看过的不反复看。
   expect(log.asked.length).toBe(1)
 })
@@ -323,7 +311,7 @@ for (const how of ['this', 'other', 'never'] as const) test(`av_timing_waits_whi
   if (how !== 'other') await $.session.state({ status: 'busy' })
   await clock.advance(20_000)
   expect(log.notices).toEqual([])
-  expect(await lines($)).toEqual(['○ 攒着 1 件，忙完叫你'])
+  expect(await lines($)).toEqual(['攒着 1 件，忙完叫'])
   // 已经收到了，让对方知道；很快就叫，不用写预计时间。
   expect(d.rows[0]).toMatchObject({ state: '待处理', reply: '' })
   if (how === 'this') await $.session.state({ status: 'idle' })
@@ -334,7 +322,7 @@ for (const how of ['this', 'other', 'never'] as const) test(`av_timing_waits_whi
   // 叫过了，再忙起来也不收回去。
   await $.session.state({ status: 'busy' })
   await clock.advance(20_000)
-  expect(await lines($)).toEqual(['● 老陈派给你  《发版》T1 事项T1'])
+  expect(await lines($)).toEqual(['要办 · 老陈 · 发版 T1：事项T1'])
 })
 
 // U25.5 点“现在看”：攒着的都放出来，后来的照样攒
@@ -345,12 +333,12 @@ test('av_timing_peek_releases_what_is_held', async ($, on) => {
   await $.session.start(START)
   await clock.advance(16_000)
   await click($, '现在看')
-  expect(await lines($)).toEqual(['● 老陈派给你  《发版》T1 事项T1'])
+  expect(await lines($)).toEqual(['要办 · 老陈 · 发版 T1：事项T1'])
   await clock.advance(MIN)
   d.rows.push(row('T2', '@我', '未送达'))
   d.rev += 1
   await clock.advance(16_000)
-  expect((await lines($)).at(-1)).toBe(`○ 攒着 1 件，${at} 叫你`)
+  expect((await lines($)).at(-1)).toBe(`攒着 1 件，${at} 叫`)
 })
 
 // U25.6 别打扰：对所有文档生效，到点自动恢复
@@ -364,7 +352,7 @@ test('av_timing_quiet_until', async ($, on) => {
   d.rows.push(row('T2', '@我', '未送达'))
   d.rev += 1
   await clock.advance(16_000)
-  expect((await lines($)).at(-1)).toContain(`${until} 叫你`)
+  expect((await lines($)).at(-1)).toContain(`${until} 叫`)
   const before = log.notices.length
   await clock.advance(2 * MIN)
   expect(log.notices.length).toBe(before + 1)
@@ -388,22 +376,22 @@ test('settings_reject_what_they_cannot_read', async ($, on) => {
   const { clock, log } = world(on, [theirs()], set({}))
   await $.session.start(START)
   await clock.advance(6_000)
-  for (const bad of [{}, { preset: '盯紧' }, { doc: '发版', preset: '随便' }, { doc: '发版', when: ['25:00'] }, { doc: '发版', when: [] }, { doc: '发版', fact: '直接答' }, { quietUntil: '下午' }]) {
+  for (const bad of [{}, { preset: '盯紧' }, { doc: '发版', preset: '随便' }, { doc: '发版', when: ['25:00'] }, { doc: '发版', when: [] }, { doc: '发版', kind: '问进度', how: '直接答' }, { doc: '发版', kind: '没有的类', how: 'me' }, { doc: '发版', how: 'me' }, { quietUntil: '下午' }]) {
     expect(typeof JSON.parse((await change($, bad)).result).error).toBe('string')
   }
   expect(log.stored['settings:guest']).toBe(undefined)
   const ok = JSON.parse((await change($, { doc: '发版', preset: '少打扰', urgent: '线上的' })).result)
-  expect(ok.settings.docs).toEqual([{ doc: '发版', title: '发版', is: '提醒：攒到 11:00、17:00；问进度和资料：直接答；问方案：先过目；马上叫我：线上的' }])
+  expect(ok.settings.docs).toEqual([{ doc: '发版', title: '发版', when: '攒到 11:00、17:00', urgent: '线上的', kinds: [{ kind: '问进度', how: '先拟好', when: '攒到 11:00、17:00' }] }])
 })
 
 // 问“有什么要我办的”时，攒着的也列出来
-test('my_turn_lists_what_is_still_held', async ($, on) => {
+test('list_lists_what_is_still_held', async ($, on) => {
   const d = theirs(row('T1', '@我', '未送达'))
   const at = clockText(NOW + 4 * MIN)
   const { clock } = world(on, [d], set({ when: [at] }))
   await $.session.start(START)
   await clock.advance(16_000)
-  const { result } = (await $.tool.call({ tool: 'mcp__pass-the-ball__my_turn' } as never)) as unknown as { result: string }
+  const { result } = (await $.tool.call({ tool: 'mcp__pass-the-ball__list' } as never)) as unknown as { result: string }
   expect(JSON.parse(result).items.map((i: { waitingUntil?: string; row: { no: string } }) => [i.row.no, i.waitingUntil])).toEqual([['T1', at]])
 })
 
@@ -413,7 +401,7 @@ for (const [name, body, quote] of [
   ['half_a_sentence', '我们不能按时上线', '能按时上线'],
   ['cut_before_the_condition', '能按时上线，前提是周三前提测', '能按时上线'],
   ['part_of_the_question_row', BODY, 'T1 | 事项T1'],
-  ['the_whole_question_row', BODY, 'T1 | 事项T1 | @我 | 未送达 | | 12-23 09:00'],
+  ['the_whole_question_row', BODY, 'T1 | 事项T1 | @小林 | 未送达 | | 12-23 09:00'],
   ['somebody_elses_words', '“提测包是 118。”这话不对。', '提测包是 118'],
   ['second_sentence_somebody_said', '“先看情况。提测包是 118。”这话不对。', '提测包是 118'],
   ['asked_with_its_question_mark', 'iOS 能按时上线？不能。', 'iOS 能按时上线？'],
@@ -421,7 +409,7 @@ for (const [name, body, quote] of [
 ] as const) test(`av_answer_not_sent_when_quote_is_${name}`, async ($, on) => {
   const d = said(body)
   const { clock, net } = world(on, [d], AUTO)
-  net.says = { T1: { about: 'fact', quote } }
+  net.says = { T1: { kind: '问进度', mine: false, quote } }
   await $.session.start(START)
   await clock.advance(16_000)
   expect(d.rows[0]).toMatchObject({ state: '待处理', reply: '' })
@@ -435,7 +423,7 @@ for (const [name, cells, quote] of [
 ] as [string, string[], string][]) test(`av_answer_not_sent_when_quote_is_${name}`, async ($, on) => {
   const d = { ...said('无'), xml: table(...cells) }
   const { clock, net } = world(on, [d], AUTO)
-  net.says = { T1: { about: 'fact', quote } }
+  net.says = { T1: { kind: '问进度', mine: false, quote } }
   await $.session.start(START)
   await clock.advance(16_000)
   expect(d.rows[0]).toMatchObject({ state: '待处理', reply: '' })
@@ -455,7 +443,7 @@ for (const [name, body, quote, topic = '事项T1', xml = ''] of [
   const d = { ...said(body), xml }
   d.rows[0]!.topic = topic
   const { clock, net } = world(on, [d], AUTO)
-  net.says = { T1: { about: 'fact', quote } }
+  net.says = { T1: { kind: '问进度', mine: false, quote } }
   await $.session.start(START)
   await clock.advance(16_000)
   expect(d.rows[0]!.reply).toBe(`agent：${quote}`)
@@ -474,7 +462,7 @@ test('av_answer_written_late_is_still_told', async ($, on) => {
   go()
   await clock.advance(40_000)
   expect(d.rows[0]!.reply).toBe(`agent：${BODY}`)
-  expect(await lines($)).toEqual([`○ 代答了  《发版》T1：${BODY}`])
+  expect(await lines($)).toEqual([`代答 · 老陈 · 发版 T1：agent 代答：${BODY} / 事项：事项T1`])
 })
 
 test('av_answer_written_but_reply_lost_is_still_told', async ($, on) => {
@@ -485,7 +473,7 @@ test('av_answer_written_but_reply_lost_is_still_told', async ($, on) => {
   await $.session.start(START)
   await clock.advance(40_000)
   expect(d.rows[0]!.reply).toBe(`agent：${BODY}`)
-  expect(await lines($)).toEqual([`○ 代答了  《发版》T1：${BODY}`])
+  expect(await lines($)).toEqual([`代答 · 老陈 · 发版 T1：agent 代答：${BODY} / 事项：事项T1`])
 })
 test('av_answer_interrupted_while_writing_is_still_told', async ($, on) => {
   const d = theirs(row('T1', '@我', '未送达'))
@@ -500,7 +488,7 @@ test('av_answer_interrupted_while_writing_is_still_told', async ($, on) => {
   net.slowWrite = undefined
   await clock.advance(40_000)
   expect(d.rows[0]!.reply).toBe(`agent：${BODY}`)
-  expect(await lines($)).toEqual([`○ 代答了  《发版》T1：${BODY}`])
+  expect(await lines($)).toEqual([`代答 · 老陈 · 发版 T1：agent 代答：${BODY} / 事项：事项T1`])
 })
 // 对方先点了“可以”，我还没看屏幕：代答过这件事仍然要让我看到，直到我点“知道了”
 for (const isLost of [false, true]) test(`av_answer_accepted_before_i_looked_${isLost ? 'and_reply_lost' : 'is_still_told'}`, async ($, on) => {
@@ -513,7 +501,7 @@ for (const isLost of [false, true]) test(`av_answer_accepted_before_i_looked_${i
   await clock.advance(16_000)
   if (!isLost) edit(d, 'T1', { state: '已完成' })
   await clock.advance(40_000)
-  expect(await lines($)).toEqual([`○ 代答了  《发版》T1：${BODY}`])
+  expect(await lines($)).toEqual([`代答 · 老陈 · 发版 T1：agent 代答：${BODY} / 事项：事项T1`])
   await click($, '知道了')
   expect(await lines($)).toEqual([])
 })
@@ -550,7 +538,7 @@ test('av_draft_dropped_when_the_item_changes', async ($, on) => {
   expect([d.rows[0]!.reply, log.toasts.length]).toEqual(['', 1])
   await clock.advance(16_000)
   expect((await lines($)).join()).not.toContain('包是 118')
-  expect(await texts($, 'Button')).not.toContain('发')
+  expect(await buttons($)).not.toContain('发')
 })
 test('av_draft_not_sent_over_a_picture', async ($, on) => {
   const d = theirs(row('T1', '@我', '未送达'))
@@ -582,7 +570,7 @@ test('draft_shows_what_it_would_replace', async ($, on) => {
   net.says = { T1: FACT }
   await $.session.start(START)
   await clock.advance(16_000)
-  expect((await lines($)).join()).toContain('回复格里现在是：版本是 2.0.1')
+  expect((await lines($)).join()).toContain('回复格里写着：版本是 2.0.1')
 })
 // 图片和字在同一格也不盖；一开始就有图片的，不给点了没用的“发”
 test('av_draft_not_sent_over_a_picture_beside_words', async ($, on) => {
@@ -596,12 +584,12 @@ test('av_draft_not_sent_over_a_picture_beside_words', async ($, on) => {
   await click($, '发')
   expect(d.rows[0]!.replyXml).toBe(replyXml)
   await clock.advance(16_000)
-  expect(await texts($, 'Button')).not.toContain('发')
+  expect(await buttons($)).not.toContain('发')
 })
 test('answer_corrected_later_restarts_the_streak', async ($, on) => {
   const d = theirs(row('T1', '@我', '未送达'))
   const { clock, net } = world(on, [d], AUTO)
-  const draft = { about: 'fact', draft: '包是 118' }
+  const draft = { kind: '问进度', mine: false, draft: '包是 118' }
   net.says = { T1: FACT, T2: draft, T3: draft, T4: draft }
   await $.session.start(START)
   await clock.advance(16_000)
@@ -613,7 +601,7 @@ test('answer_corrected_later_restarts_the_streak', async ($, on) => {
   }
   edit(d, 'T1', { state: '未送达', reply: '找本人' })
   await clock.advance(16_000)
-  expect((await lines($)).join()).not.toContain('直接替你答')
+  expect((await lines($)).join()).not.toContain('直接答？')
 })
 // 刚说代答得不对，不能马上又问“以后直接答？”
 test('answer_corrected_does_not_offer_auto_again', async ($, on) => {
@@ -627,14 +615,14 @@ test('answer_corrected_does_not_offer_auto_again', async ($, on) => {
     await clock.advance(16_000)
     await click($, '发')
   }
-  await click($, '以后直接答')
+  await click($, '好')
   d.rows.push(row('T4', '@我', '未送达'))
   d.rev += 1
   await clock.advance(16_000)
   expect(d.rows[3]!.reply).toContain('agent：')
   edit(d, 'T4', { state: '未送达', reply: '找本人' })
   await clock.advance(16_000)
-  expect(await lines($)).toEqual(['● 老陈要你本人看  《发版》T4 事项T4'])
+  expect(await lines($)).toEqual(['要办 · 老陈 · 发版 T4：事项T4（老陈要本人看）'])
 })
 
 const LATER = clockText(NOW + 30 * MIN)
@@ -684,7 +672,7 @@ test('av_timing_pact_waits_too', async ($, on) => {
   const { clock, log } = world(on, [d], set({ when: [at] }))
   await $.session.start(START)
   await clock.advance(16_000)
-  expect([log.notices.length, await lines($)]).toEqual([0, [`○ 攒着 1 件，${at} 叫你`]])
+  expect([log.notices.length, await lines($)]).toEqual([0, [`攒着 1 件，${at} 叫`]])
   await clock.advance(2 * MIN)
   expect(log.notices.length).toBe(1)
 })
@@ -702,7 +690,7 @@ test('av_withdrawn_after_i_asked_is_told', async ($, on) => {
   const { clock, log } = world(on, [d], set({ when: [clockText(NOW + 2 * MIN)] }))
   await $.session.start(START)
   await clock.advance(16_000)
-  await $.tool.call({ tool: 'mcp__pass-the-ball__my_turn' } as never)
+  await $.tool.call({ tool: 'mcp__pass-the-ball__list' } as never)
   edit(d, 'T1', { state: '已撤回' })
   await clock.advance(3 * MIN)
   expect(log.notices.length).toBe(1)
@@ -722,7 +710,7 @@ test('av_withdrawn_after_sent_again_is_told', async ($, on) => {
 test('answers_again_once_looks_can_be_saved', async ($, on) => {
   const d = theirs(row('T1', '@我', '未送达'))
   const { clock, log, net } = world(on, [d], AUTO)
-  net.says = { T1: { about: 'mine' }, T2: FACT }
+  net.says = { T1: { mine: true }, T2: FACT }
   net.onStore = key => { if (key.startsWith('looks')) throw new Error('disk full') }
   await $.session.start(START)
   await clock.advance(50_000)
@@ -746,7 +734,7 @@ test('av_new_item_told_when_looks_cannot_be_saved', async ($, on) => {
   net.onStore = key => { if (key.startsWith('looks')) throw new Error('disk full') }
   await $.session.start(START)
   await clock.advance(50_000)
-  expect([log.notices.length, await lines($)]).toEqual([1, ['● 老陈派给你  《发版》T1 事项T1']])
+  expect([log.notices.length, await lines($)]).toEqual([1, ['要办 · 老陈 · 发版 T1：事项T1']])
 })
 
 test('settings_refuse_what_cannot_work', async ($, on) => {
@@ -767,7 +755,7 @@ test('quiet_until_next_year', () => {
 })
 test('pact_confirmed_again_does_not_ask_how_to_call', async ($, on) => {
   const d: FakeDoc = { ...theirs(), pacts: [{ who: '@我', duty: 'iOS', needs: '版本', confirm: '未确认' }] }
-  const { clock } = world(on, [d], set({ fact: 'auto' }))
+  const { clock } = world(on, [d], set({ kinds: { 问进度: { how: 'auto' } } }))
   await $.session.start(START)
   await clock.advance(16_000)
   await click($, '可以')

@@ -2,7 +2,8 @@
 
 import type { EngineInterface } from 'claude-code'
 
-import { BY_HEADER, CONFIRMED, LANDMARKS, TERMS, WHEN_HEADER, plainText, readPage, tablesIn, type Pact, type Page, type Row, type State, type Table, type Term } from './table'
+import { cellAt, isSameCard, termsOf, type Draft, type Spot, type Terms } from './card'
+import { BY_HEADER, CONFIRMED, LANDMARKS, plainText, readPage, tablesIn, withKinds, type Pact, type Page, type Row, type State, type Table } from './table'
 import { applyComments, applyPage, findRow, isOneLine, isActive, isConfirmed, isListening, isMyPact, newDoc, settle, type Doc, type Trouble, type Utterance } from './turn'
 import { quoted } from './words'
 
@@ -112,7 +113,7 @@ async function view($: EngineInterface, slug: string, node: string, sinceRev?: n
     const { data } = await read({ kind: 'view', parentId })
     return { ...readPage(data?.xml ?? ''), isPartial: data?.complete === false }
   }))
-  return { rev: found.rev, hasChanges: true, hasTable: pages.some(p => p.hasTable), tables: pages.flatMap(p => p.tables), pactTables: pages.flatMap(p => p.pactTables), rules: [], isPartial: pages.some(p => p.isPartial), rows: pages.flatMap(p => p.rows), pacts: pages.flatMap(p => p.pacts), sections: [], proposals: (await suggested).map(s => ({ id: s.id, by: s.by, isSelf: s.mine === true, at: Date.parse(s.at) || 0, change: '文档太长，去文档里看改了什么', place: '', title: '' })) }
+  return { rev: found.rev, hasChanges: true, hasTable: pages.some(p => p.hasTable), tables: pages.flatMap(p => p.tables), pactTables: pages.flatMap(p => p.pactTables), kindTables: pages.flatMap(p => p.kindTables), hasOldPact: pages.some(p => p.hasOldPact), rules: [], isPartial: pages.some(p => p.isPartial), rows: pages.flatMap(p => p.rows), pacts: withKinds(pages.flatMap(p => p.pacts), pages.flatMap(p => p.kinds)), kinds: pages.flatMap(p => p.kinds), sections: [], proposals: (await suggested).map(s => ({ id: s.id, by: s.by, isSelf: s.mine === true, at: Date.parse(s.at) || 0, change: '文档太长，去文档里看改了什么', place: '', title: '' })) }
 }
 
 /** 按链接直接打开一份文档：刚分享过来的，定时那一轮还没扫到。me 是我的账号，还没认出来就给空的。 */
@@ -212,7 +213,7 @@ const textOps = (cell: Row['time'], text: string, rev: number): Op[] => cell.blo
 
 /** 重读，仍然是要改的样子才写；写的那一刻被别人抢先，就重读再判断一次。plan 返回空就是不用写了。
  * 没收到回音不等于没写成：重读时已经是要的样子，就算写成了。
- * 加一行没有“这一格没变过”可以核对，所以带上读到的版本：文档动过就整次不写，免得撞编号，或迟到的那次又加一行。 */
+ * 加一行、去掉一行没有“这一格没变过”可以核对，所以带上读到的版本：文档动过就整次不写，免得撞编号，或迟到的那次又加一行。 */
 async function rewrite($: EngineInterface, d: Doc, plan: (page: Page) => Promise<Op[] | undefined>, isWritten: (page: Page) => boolean): Promise<boolean> {
   const node = d.node ?? (await firstTab($, d.slug)).node
   for (let attempt = 0; ; attempt++) {
@@ -221,7 +222,7 @@ async function rewrite($: EngineInterface, d: Doc, plan: (page: Page) => Promise
     const ops = await plan(page)
     if (!ops) return false
     try {
-      await callDocs($, 'update', { ref: { object: 'node', id: node }, engine: 'prose', container: inDoc(d.slug), payload: { ops, ...(ops.some(o => o.op === 'insert') ? { ifRev: page.rev } : {}) } })
+      await callDocs($, 'update', { ref: { object: 'node', id: node }, engine: 'prose', container: inDoc(d.slug), payload: { ops, ...(ops.some(o => o.op !== 'replace') ? { ifRev: page.rev } : {}) } })
       return true
     } catch (err) {
       if (attempt > 0) throw err
@@ -245,80 +246,99 @@ export async function changeState($: EngineInterface, d: Doc, at: { row: string;
 }
 
 export const text = (s: string): Op => ({ type: 'text', text: s })
-const rowOf = ({ heads }: Table, cells: Record<string, Op>) => ({ as: 'blocks', from: { kind: 'inline', content: [{ type: 'row', content: heads.map(h => ({ type: 'cell', content: [{ type: 'paragraph', ...(cells[h] ? { content: [cells[h]] } : {}) }] })) }] } })
+const rowsOf = ({ heads }: Table, rows: Record<string, Op>[]) => ({ as: 'blocks', from: { kind: 'inline', content: rows.map(cells => ({ type: 'row', content: heads.map(h => ({ type: 'cell', content: [{ type: 'paragraph', ...(cells[h] ? { content: [cells[h]] } : {}) }] })) })) } })
 /** 新加的一行里下拉框那一格：表里别的行没有下拉框，或选项里没有这个词，就写成文字。 */
 async function pickedIn($: EngineInterface, slug: string, { options }: Table, to: string): Promise<Op> {
   const index = options ? (await optionsOf($, slug, options)).indexOf(to) : -1
   return index >= 0 ? { type: 'dropdown', enum: options, index } : text(to)
 }
 
-export type Terms = Record<Term, string>
-export const termsOf = (p: Pact): Terms => ({ duty: p.duty.text, when: p.when.text, needs: p.needs.text })
-const changedIn = (p: Pact, terms: Terms) => (Object.keys(TERMS) as Term[]).filter(k => p[k].text !== terms[k])
-const isSameTerms = (a?: Terms, b?: Terms) => a?.duty === b?.duty && a?.when === b?.when && a?.needs === b?.needs
+/** 两张约定表现在写了什么。给我看过之后变了，就不能照旧写。 */
+const cardsIn = ({ pacts, kinds }: Page) => JSON.stringify([...pacts.map(p => [p.id, p.who.text, p.duty.text, p.not.text, p.confirm.text]), ...kinds.map(k => [k.id, k.who.text, k.name.text, k.bring.text])])
 
-/** 我那一行所在的约定表；还没有我那一行，就用装得下这些话的那张。 */
-const tableFor = ({ pactTables }: Page, mine: Pact | undefined, { when }: Terms) => (mine ? pactTables.find(t => t.id === mine.table) : ((when ? pactTables.find(t => t.heads.includes(WHEN_HEADER)) : undefined) ?? pactTables[0]))
-
-/** 约定里我那一行现在写了什么，和这次要写成什么：没提到的两样保留原来的。写不了就说为什么。 */
-export async function lookAtMyPact($: EngineInterface, d: Doc, asked: Terms): Promise<{ why: string } | { page: Page; terms: Terms; was?: Terms }> {
+/** 约定里我那张卡现在写了什么。写不了就说为什么。seen 交给 writeMyPact：给我看过之后两张表变了，就不写。 */
+export async function lookAtMyPact($: EngineInterface, d: Doc): Promise<{ why: string } | { page: Page; seen: string; mine?: Pact }> {
   const page = await view($, d.slug, d.node ?? (await firstTab($, d.slug)).node)
   const [mine, another] = page.pacts.filter(isMyPact)
-  if (another) return { why: '约定表里他有不止一行，请他先在文档里留一行' }
-  const table = tableFor(page, mine, asked)
-  if (!table) return { why: '这份文档没有认得出的协作约定表' }
+  if (another) return { why: '职责表里他有不止一行，请他先在文档里留一行' }
+  if (page.pactTables.length === 0 || page.kindTables.length === 0) return { why: page.hasOldPact ? `这份文档的约定还是以前的一张表，要${d.isOwner ? '先' : '请文档主人'}换成新的两张` : '这份文档没有认得出的两张约定表' }
   if (page.isPartial) return { why: '约定表太长，读不全' }
-  if (asked.when && !table.heads.includes(WHEN_HEADER)) return { why: `约定表没有“${WHEN_HEADER}”这一列：把这一句并进“负责”或“要带什么”，when 留空再交` }
-  if (!mine) return { page, terms: asked }
-  const was = termsOf(mine)
-  const terms = { duty: asked.duty, when: asked.when || was.when, needs: asked.needs || was.needs }
-  const changed = changedIn(mine, terms).map(k => mine[k])
-  if (changed.some(c => c.isCommented)) return { why: '要改的那一格上挂着评论，改了评论就没地方挂了；请他直接在文档里改，或先把那条评论处理掉' }
-  if (changed.some(c => !isOneLine(c))) return { why: '要改的那一格里有图片或好几段话，请他直接在文档里改' }
-  return { page, terms, was }
+  return { page, seen: cardsIn(page), mine }
 }
 
-/** 把我那一行约定写成 terms，直接是已确认。was 是给我看的时候那一行的样子，变了就不写。 */
-export async function writeMyPact($: EngineInterface, d: Doc, terms: Terms, was: Terms | undefined): Promise<boolean> {
-  const isWritten = ({ pacts }: Page) => pacts.some(p => isMyPact(p) && isConfirmed(p) && isSameTerms(termsOf(p), terms))
+/** 把现在这张卡改成 card，哪几格动不了；都动得了就返回空。 */
+export const whyNoEdit = (mine: Pact, card: Draft): string | undefined => {
+  const kept = card.kinds.map(k => [k, mine.kinds.find(x => x.name.text === (k.was || k.name))] as const)
+  const changed = [...(['duty', 'not'] as const).filter(t => mine[t].text !== card[t]).map(t => mine[t]), ...kept.flatMap(([k, x]) => (x ? [...(x.name.text === k.name ? [] : [x.name]), ...(x.bring.text === k.bring ? [] : [x.bring])] : []))]
+  if (changed.some(c => c.isCommented)) return '要改的那一格上挂着评论，改了评论就没地方挂了；请他直接在文档里改，或先把那条评论处理掉'
+  if (changed.some(c => !isOneLine(c))) return '要改的那一格里有图片或好几段话，请他直接在文档里改'
+  const lost = mine.kinds.filter(x => !kept.some(([, y]) => y === x))
+  return lost.some(x => x.threads.length > 0) ? '要去掉的那类事上挂着评论，去掉了评论就没地方挂了；先把那条评论处理掉' : undefined
+}
+
+/** 把我那张卡写成 card，直接是已确认：职责一行、事情几行放在同一次写入里，要么都写上，要么都不写。 */
+export async function writeMyPact($: EngineInterface, d: Doc, card: Draft, seen: string): Promise<boolean> {
+  const isWritten = ({ pacts }: Page) => pacts.some(p => isMyPact(p) && isConfirmed(p) && isSameCard(termsOf(p), card))
   let isAlready = false
   const isDone = await rewrite($, d, async page => {
     isAlready = isWritten(page)
-    const [p, another] = page.pacts.filter(isMyPact)
-    const table = tableFor(page, p, terms)
-    if (isAlready || another || !table || page.isPartial || (terms.when && !table.heads.includes(WHEN_HEADER)) || !isSameTerms(p && termsOf(p), was)) return undefined
-    if (p) return [await pickOp($, d.slug, p.confirm, CONFIRMED, page.rev), ...changedIn(p, terms).flatMap(k => textOps(p[k], terms[k], page.rev))]
-    const cells = { 谁: { type: 'mention', user: 'me' }, 负责: text(terms.duty), ...(terms.when ? { [WHEN_HEADER]: text(terms.when) } : {}), ...(terms.needs ? { 找我要带什么: text(terms.needs) } : {}), 确认: await pickedIn($, d.slug, table, CONFIRMED) }
-    return [{ op: 'insert', target: { kind: 'blocks', ids: [table.id] }, side: 'end', source: rowOf(table, cells) }]
+    const [table, kindTable] = [page.pactTables[0], page.kindTables[0]]
+    if (isAlready || !table || !kindTable || page.isPartial || cardsIn(page) !== seen) return undefined
+    const mine = page.pacts.find(isMyPact)
+    const me = { type: 'mention', user: 'me' }
+    const [last, added] = [mine?.kinds.at(-1), card.kinds.filter(k => !mine?.kinds.some(x => x.name.text === (k.was || k.name)))]
+    const kindTableOf = page.kindTables.find(t => t.id === last?.table) ?? kindTable
+    const inserts = added.length === 0 ? [] : [{ op: 'insert', target: { kind: 'blocks', ids: [last?.id ?? kindTable.id] }, side: last ? 'after' : 'end', source: rowsOf(kindTableOf, added.map(k => ({ 找谁: me, 哪类事: text(k.name), 要带什么: text(k.bring) }))) }]
+    if (!mine) return [{ op: 'insert', target: { kind: 'blocks', ids: [table.id] }, side: 'end', source: rowsOf(table, [{ 谁: me, 负责: text(card.duty), 不负责: text(card.not), 确认: await pickedIn($, d.slug, table, CONFIRMED) }]) }, ...inserts]
+    const turned = (cell: Row['time'], to: string) => (cell.text === to ? [] : textOps(cell, to, page.rev))
+    return [
+      await pickOp($, d.slug, mine.confirm, CONFIRMED, page.rev),
+      ...turned(mine.duty, card.duty), ...turned(mine.not, card.not),
+      ...inserts,
+      ...mine.kinds.flatMap((x): Op[] => {
+        const k = card.kinds.find(y => (y.was || y.name) === x.name.text)
+        return k ? [...turned(x.name, k.name), ...turned(x.bring, k.bring)] : [{ op: 'delete', target: { kind: 'blocks', ids: [x.id] }, ifHash: x.h, ifRev: page.rev }]
+      }),
+    ]
   }, isWritten)
   return isDone || isAlready
 }
 
-/** 这份文档为什么加不了任务；能加就返回空。 */
-export async function whyNoTask($: EngineInterface, d: Doc): Promise<string | undefined> {
-  const { tables, owner = d.owner, isPartial } = await view($, d.slug, d.node ?? (await firstTab($, d.slug)).node)
-  if (isPartial) return '事项表太长，读不全，加了会排错编号；先请他把办完的挪走'
-  if (!owner?.id || owner.isSelf) return '认不出文档主人：标题下面第一个 @ 要是他；文档太长时也会这样'
-  if (tables.length === 0) return '这份文档没有认得出的事项表'
-  return tables.some(t => t.heads.includes(BY_HEADER)) ? undefined : `事项表没有“${BY_HEADER}”这一列，加了会算成文档主人自己派的；先请他补上这一列`
+type Person = { id: string; name: string }
+/** 加任务之前看一眼：能派给谁、对方的约定卡。加不了就说为什么。同事的文档里只能派给文档主人；自己的文档里派给 who，要在文档里 @ 过。 */
+export async function lookForTask($: EngineInterface, d: Doc, who: string): Promise<{ why: string } | { doer: Person; pact?: Pact }> {
+  const { tables, rows, pacts, owner = d.owner, isPartial } = await view($, d.slug, d.node ?? (await firstTab($, d.slug)).node)
+  if (isPartial) return { why: '事项表太长，读不全，加了会排错编号；先请文档主人把办完的挪走' }
+  if (tables.length === 0) return { why: '这份文档没有认得出的事项表' }
+  if (d.isOwner) {
+    if (!who) return { why: '在用户自己的文档里派，要写 who：派给谁' }
+    const people = new Map([...pacts.map(p => p.who), ...rows.flatMap(r => [r.who, r.by])].flatMap(c => c.mentions).filter(m => m.id && m.name === who).map(m => [m.id ?? '', m.name]))
+    const [one, another] = [...people]
+    if (!one || another) return { why: one ? `文档里有两个人都叫“${who}”，没法认；请用户说清是哪一个，你直接写进表里` : `文档里还没有 @ 过“${who}”，认不出是谁；照 skill 的“派出去”直接写进表里` }
+    return { doer: { id: one[0], name: one[1] }, pact: pacts.find(p => p.who.mentions[0]?.id === one[0]) }
+  }
+  if (!owner?.id || owner.isSelf) return { why: '认不出文档主人：标题下面第一个 @ 要是他；文档太长时也会这样' }
+  if (!tables.some(t => t.heads.includes(BY_HEADER))) return { why: `事项表没有“${BY_HEADER}”这一列，加了会算成文档主人自己派的；先请他补上这一列` }
+  const { id, name = '同事' } = owner
+  return { doer: { id, name }, pact: pacts.find(p => p.who.mentions[0]?.id === id) }
 }
 
-/** 在别人的文档里给文档主人加一件事，写在没完成的后面、办完的前面。owner 是给我看的时候的主人，换了人就不写。同一件已经在表里、还没办完的，就算加好了。 */
-export async function addTask($: EngineInterface, d: Doc, owner: string, topic: string, now: number): Promise<boolean> {
+/** 加一件事，写在没完成的后面、办完的前面。同事的文档换了主人就不写。同一件已经在表里、还没办完的，就算加好了。 */
+export async function addTask($: EngineInterface, d: Doc, { doer, topic, state, reply }: { doer: Person; topic: string; state: State; reply?: string }, now: number): Promise<boolean> {
   const isOver = (r: Row) => r.state.text === '已完成' || r.state.text === '已撤回'
-  const isThere = ({ rows }: Page) => rows.some(r => r.topic.text === topic && !isOver(r) && r.by.mentions[0]?.isSelf && r.who.mentions[0]?.id === owner)
+  const isByMe = (r: Row) => r.by.mentions[0]?.isSelf ?? (d.isOwner && !r.by.text)
+  const isThere = ({ rows }: Page) => rows.some(r => r.topic.text === topic && !isOver(r) && isByMe(r) && r.who.mentions[0]?.id === doer.id)
   let isAlready = false
   const isDone = await rewrite($, d, async page => {
     isAlready = isThere(page)
-    const table = page.tables.find(t => t.heads.includes(BY_HEADER))
-    if (isAlready || !table || page.isPartial || (page.owner ?? d.owner)?.id !== owner) return undefined
+    const table = page.tables.find(t => t.heads.includes(BY_HEADER)) ?? (d.isOwner ? page.tables[0] : undefined)
+    if (isAlready || !table || page.isPartial || (!d.isOwner && (page.owner ?? d.owner)?.id !== doer.id)) return undefined
     const rows = page.rows.filter(r => r.table === table.id)
     const no = Math.max(0, ...page.rows.map(r => Number(/^T(\d+)$/i.exec(r.no)?.[1] ?? 0))) + 1
-    const state: State = '未送达'
-    const cells: Record<string, Op> = { 编号: text(`T${no}`), 事项: text(topic), [BY_HEADER]: { type: 'mention', user: 'me' }, 谁办: { type: 'mention', user: owner }, 状态: await pickedIn($, d.slug, table, state), 最近更新: text(dateText(now)) }
+    const cells: Record<string, Op> = { 编号: text(`T${no}`), 事项: text(topic), [BY_HEADER]: { type: 'mention', user: 'me' }, 谁办: { type: 'mention', user: doer.id }, 状态: await pickedIn($, d.slug, table, state), ...(reply ? { 回复: text(reply) } : {}), 最近更新: text(dateText(now)) }
     const last = rows.filter(r => r.state.text && !isOver(r)).at(-1)
     const near = last ?? rows.find(isOver)
-    return [{ op: 'insert', target: { kind: 'blocks', ids: [near?.id ?? table.id] }, side: last ? 'after' : near ? 'before' : 'end', source: rowOf(table, cells) }]
+    return [{ op: 'insert', target: { kind: 'blocks', ids: [near?.id ?? table.id] }, side: last ? 'after' : near ? 'before' : 'end', source: rowsOf(table, [cells]) }]
   }, isThere)
   return isDone || isAlready
 }
@@ -331,9 +351,12 @@ export async function confirmPact($: EngineInterface, d: Doc, id: string, isStil
   }, ({ pacts }) => pacts.some(p => p.id === id && isConfirmed(p)))
 }
 
-/** 主人点头了：只把约定里我那行的一格从 from 改成 to，别的格和确认都不动。原文已经变了就不改；已经是 to 就算改好了。 */
-export async function reviseMyPact($: EngineInterface, d: Doc, id: string, term: Term, from: string, to: string): Promise<boolean> {
-  const cellIn = ({ pacts }: Page) => pacts.find(p => p.id === id && isMyPact(p))?.[term]
+/** 我点头了：只把我那张约定卡的一格从 from 改成 to，别的格和确认都不动。原文已经变了就不改；已经是 to 就算改好了。 */
+export async function reviseMyPact($: EngineInterface, d: Doc, id: string, spot: Spot, from: string, to: string): Promise<boolean> {
+  const cellIn = ({ pacts }: Page) => {
+    const p = pacts.find(x => x.id === id && isMyPact(x))
+    return p && cellAt(p, spot)
+  }
   let isAlready = false
   const isDone = await rewrite($, d, async page => {
     const cell = cellIn(page)
@@ -351,19 +374,19 @@ export async function replyTo($: EngineInterface, d: Doc, thread: string, body: 
   await comment($, d, { object: 'utterance', id: thread }, body)
 }
 
-/** 文档主人在约定里的那一行。写了不止一行的认不准，不算。 */
-export const ownerPact = (d: Doc, { pacts, owner = d.owner }: Page): Pact | undefined => {
-  const rows = pacts.filter(p => owner?.id && p.who.mentions.length === 1 && p.who.mentions[0]?.id === owner.id)
+/** 某个人的约定，不写名字就是文档主人的。写了不止一行的认不准，不算。 */
+export const cardOf = (d: Doc, { pacts, owner = d.owner }: Page, name?: string): Pact | undefined => {
+  const rows = pacts.filter(p => p.who.mentions.length === 1 && (name ? p.who.mentions[0]?.name === name : owner?.id !== undefined && p.who.mentions[0]?.id === owner.id))
   return rows.length === 1 ? rows[0] : undefined
 }
 
-/** 在文档主人那一行上写一条评论。同一条已经在了、还没人回，就不再写：上次可能写成了却没收到回音。 */
-export async function commentOnOwner($: EngineInterface, d: Doc, body: string): Promise<void> {
+/** 在某个人的约定上写一条评论，不写名字就是文档主人的。同一条已经在了、还没人回，就不再写：上次可能写成了却没收到回音。 */
+export async function commentOnCard($: EngineInterface, d: Doc, name: string | undefined, body: string): Promise<void> {
   const { node, uuid } = d.node && d.uuid ? { node: d.node, uuid: d.uuid } : await firstTab($, d.slug)
   const { rows = [] } = await callDocs($, 'query', { object: 'utterance', container: inDoc(d.slug), payload: { under: { object: 'project', id: uuid } } })
   const isOver = (id: string) => rows.some(u => (u.verb === 'delete' && u.id === id) || (u.payload?.value?.parent?.id === id && (!u.actor?.self || u.payload.value.kind === 'resolve')))
   if (rows.some(u => u.verb === 'create' && u.actor?.self && u.payload?.value?.body === body && !isOver(u.id))) return
-  const at = ownerPact(d, await view($, d.slug, node))?.who.mentions[0]?.at
-  if (!at) throw new Error('约定表里找不到文档主人那一行')
+  const at = cardOf(d, await view($, d.slug, node), name)?.who.mentions[0]?.at
+  if (!at) throw new Error(`约定里找不到${name ?? '文档主人'}那一行`)
   await comment($, d, { object: 'node', id: node, anchor: { kind: 'chars', range: [at, at] } }, body)
 }

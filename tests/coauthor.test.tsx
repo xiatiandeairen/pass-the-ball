@@ -2,14 +2,8 @@
 import { expect, test, type Engine } from 'claude-code/testing'
 
 import { plainText } from '../hooks/table'
-import { band, comment, doc, edit, START, world, xmlOf, type FakeDoc, TAG } from './fake'
+import { band, comment, doc, edit, type FakeDoc, lines, START, world, xmlOf } from './fake'
 
-const lines = async ($: Engine) => {
-  const ui = await band($)
-  const all = (await ui.findAll({ type: 'Text' })).map(t => t.text).filter(t => t !== TAG && t !== '打开文档')
-  await ui.unmount()
-  return all
-}
 const row = (no: string, who: string, state: string) => ({ no, topic: `事项${no}`, who, state })
 const MIN = 60_000
 
@@ -36,8 +30,8 @@ test('av_suggest_goes_to_the_section_owner', async ($, on) => {
   const { clock, log } = world(on, [mine])
   await $.session.start(START)
   await clock.advance(6_000)
-  expect(await lines($)).toEqual(['● 小王建议改  《登录改版》iOS 方案：“10”→“5”'])
-  expect(log.notices).toEqual(['小王建议改  《登录改版》iOS 方案：“10”→“5”'])
+  expect(await lines($)).toEqual(['要确认 · 小王 · 登录改版 iOS 方案：建议改：“10”→“5”'])
+  expect(log.notices).toEqual(['要确认 · 小王 · 登录改版 iOS 方案'])
   const ui = await band($)
   expect(((await ui.findAll({ type: 'Link' }))[0]!.props as { href: string }).href).toBe('https://x/登录改版')
   await ui.unmount()
@@ -61,7 +55,7 @@ for (const [name, body] of [['final', section('iOS 方案', '我', '已定稿', 
   const { clock } = world(on, [owned, shared])
   await $.session.start(START)
   await clock.advance(16_000)
-  expect((await lines($)).filter(l => l.includes('建议'))).toEqual(['● 小王建议改  《登录改版》iOS 方案：“10”→“5”'])
+  expect((await lines($)).filter(l => l.includes('建议'))).toEqual(['要确认 · 小王 · 登录改版 iOS 方案：建议改：“10”→“5”'])
 })
 
 // U28.3 小标题下面没另写负责人的，归上面那一节；下一个同级标题开始就不归了
@@ -69,7 +63,7 @@ test('av_suggest_under_a_subheading_belongs_to_the_section', async ($, on) => {
   const { clock } = world(on, [written(false, section('iOS 方案', '我', '在写') + p(t('细节'), " heading='3'") + swap(1, '10', '5') + section('发布', '', '', swap(2, '1', '2')) + pending([1, '小王'], [2, '小王']))])
   await $.session.start(START)
   await clock.advance(6_000)
-  expect(await lines($)).toEqual(['● 小王建议改  《登录改版》iOS 方案：“10”→“5”'])
+  expect(await lines($)).toEqual(['要确认 · 小王 · 登录改版 iOS 方案：建议改：“10”→“5”'])
 })
 
 // U28.4 同一个人在一节里提好几条，合成一件；接受掉一条不再弹，又提新的才再弹
@@ -79,10 +73,10 @@ test('av_suggest_same_person_is_one_reminder', async ($, on) => {
   const { clock, log } = world(on, [d])
   await $.session.start(START)
   await clock.advance(6_000)
-  expect(await lines($)).toEqual(['● 小王建议改  《登录改版》iOS 方案：“10”→“5” 等 2 处'])
+  expect(await lines($)).toEqual(['要确认 · 小王 · 登录改版 iOS 方案：建议改：“10”→“5”；“3”→“4”'])
   change(d, section('iOS 方案', '我', '在写', a) + pending([1, '小王', 1]))
   await clock.advance(16_000)
-  expect([await lines($), log.notices.length]).toEqual([['● 小王建议改  《登录改版》iOS 方案：“10”→“5”'], 1])
+  expect([await lines($), log.notices.length]).toEqual([['要确认 · 小王 · 登录改版 iOS 方案：建议改：“10”→“5”'], 1])
   change(d, section('iOS 方案', '我', '在写', a, c) + pending([1, '小王', 1], [3, '小王', 9]))
   await clock.advance(16_000)
   expect(log.notices.length).toBe(2)
@@ -99,11 +93,11 @@ test('av_body_question_goes_to_the_section_owner', async ($, on) => {
   await $.session.start(START)
   // 第一次看就有的旧疑问：写了负责人的节算没回，没写的不翻旧账。
   await clock.advance(16_000)
-  expect(await lines($)).toEqual(['● 小王评论  《别人的》iOS 方案：为什么是10秒'])
+  expect(await lines($)).toEqual(['评论 · 小王 · 别人的 iOS 方案：为什么是10秒'])
   comment(owned, '', '小王', '改到哪天')
   owned.xml += section('排期', '', '', mark('c3'))
   await clock.advance(16_000)
-  expect((await lines($)).sort()).toEqual(['● 小王评论  《别人的》iOS 方案：为什么是10秒', '● 小王评论  《登录改版》：改到哪天'].sort())
+  expect((await lines($)).sort()).toEqual(['评论 · 小王 · 别人的 iOS 方案：为什么是10秒', '评论 · 小王 · 登录改版：改到哪天'].sort())
 })
 
 // U29 事项都办完了，正文还有在写的节：建议和评论照样提醒
@@ -115,7 +109,7 @@ test('av_open_writing_keeps_the_doc_alive', async ($, on) => {
   expect(await lines($)).toEqual([])
   comment(d, '', '小王', '哪天发')
   await clock.advance(16_000)
-  expect(await lines($)).toEqual(['● 小王评论  《登录改版》：哪天发'])
+  expect(await lines($)).toEqual(['评论 · 小王 · 登录改版：哪天发'])
   // 都定稿了：不再提醒，也不再查评论。
   change(d, section('iOS 方案', '小李', '已定稿'))
   await clock.advance(16_000)
@@ -131,16 +125,16 @@ test('av_suggest_found_after_upgrade', async ($, on) => {
   const { clock } = world(on, [d], { 'box:guest': { at: 0, busyUntil: 0, fails: 0, notified: [], docs: { 登录改版: old } } })
   await $.session.start(START)
   await clock.advance(16_000)
-  expect(await lines($)).toEqual(['● 小王建议改  《登录改版》iOS 方案：“10”→“5”'])
+  expect(await lines($)).toEqual(['要确认 · 小王 · 登录改版 iOS 方案：建议改：“10”→“5”'])
 })
 
 // 同一套提醒时机：攒着的时候，建议也不弹
 test('suggest_waits_like_everything_else', async ($, on) => {
-  const { clock, log } = world(on, [written(false, section('iOS 方案', '我', '在写', swap(1, '10', '5')) + pending([1, '小王']))], { 'settings:guest': { docs: { 登录改版: { when: ['23:59'], fact: 'draft', plan: 'draft' } }, peekedAt: 0 }, 'box:guest': undefined })
+  const { clock, log } = world(on, [written(false, section('iOS 方案', '我', '在写', swap(1, '10', '5')) + pending([1, '小王']))], { 'settings:guest': { docs: { 登录改版: { when: ['23:59'] } }, peekedAt: 0 }, 'box:guest': undefined })
   await $.session.start(START)
   await clock.advance(16_000)
   // 建议是一小时前提的，但那之后还没到过 23:59。
-  expect([(await lines($))[0]!.startsWith('○ 攒着 1 件'), log.notices]).toEqual([true, []])
+  expect([(await lines($))[0]!.startsWith('攒着 1 件'), log.notices]).toEqual([true, []])
 })
 
 // 各种建议说得清改了什么；没被接受的不算正文，也不算事项
@@ -155,7 +149,7 @@ test('suggest_kinds_and_what_counts_as_text', async ($, on) => {
   const { clock } = world(on, [d])
   await $.session.start(START)
   await clock.advance(6_000)
-  expect((await lines($)).map(l => l.split('：')[1])).toEqual(['删掉“测试用”', '改“小节”的样式', '加上“先自己用一周”'])
+  expect((await lines($)).map(l => l.split('：')[2])).toEqual(['删掉“测试用”', '改“小节”的样式', '加上“先自己用一周”'])
   const text = plainText(xmlOf(d))
   expect([text.includes('先自己用一周'), text.includes('测试用'), text.includes('suggestions')]).toEqual([false, true, false])
 })

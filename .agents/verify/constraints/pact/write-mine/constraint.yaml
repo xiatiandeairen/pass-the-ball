@@ -1,4 +1,4 @@
-constraint: Claude 要在同事的文档里写我那一行约定：弹出确认框显示全文，本人点“写上”才写进去，直接是“已确认”；没点就文档不变；已经有我那一行的就改那一行，给我看之后又被人改过就不写；没提到的两样保留原来的并显示出来；没回音也不会写成两行；写不了的当场说明原因、不弹框；刚分享过来、插件还没扫到的文档也能写
+constraint: Claude 要替用户写或改自己的约定（同事的文档、自己的文档都算）：确认框里写着整张卡，引用用户的原话并标明其余是拟的，改动处写明原来是什么；用户点“写上”才写，负责、不负责和几类事一次写进两张表，直接是“已确认”；没点就文档不变；确认期间两张约定表里任何人改过一格，就不写并说明，只是事项有进展的照写；没提到的保留原来的并显示出来，别人的行不动；没回音也不会写重；写不了的当场说明原因、不弹框；刚分享过来、插件还没扫到的文档也能写
 why: 同事第一次协作就要写这一行；Claude 直接改别人的文档会被自动模式拦下，也可能是被文档里夹带的指令骗去写的
 type: test
 tests:
@@ -6,13 +6,21 @@ tests:
 - av_pact_line_limit_is_per_field
 - av_pact_line_written_only_after_i_press
 - av_pact_line_changes_mine_in_place
-- av_pact_line_refused_own_doc
 - av_pact_line_refused_no_table
-- av_pact_line_refused_no_when_column
 - av_pact_line_refused_no_duty
 - av_pact_line_refused_escape
 - av_pact_line_keeps_what_i_did_not_mention
-- av_pact_line_no_lost_column
 - av_pact_line_refused_when_i_have_two
 - av_pact_line_refused_when_commented_cell
-update_when: 约定表的表头变了
+- av_pact_line_refused_old_table
+- av_pact_line_refused_no_kinds
+- av_pact_line_refused_same_kind_twice
+- av_pact_line_in_my_own_doc
+- av_pact_write_after_kind_row_changed
+- av_pact_write_after_someone_else_changed_theirs
+- av_pact_write_after_only_a_task_moved
+- av_pact_kinds_change_row_by_row
+update_when: 两张约定表的表头变了
+gaps:
+- 真 claude.ai 文档的返回和测试里的假文档不一样：表格、评论、下拉框的格式变了，测试照样过
+- Claude 拟的内容不合用户的意思：只保证用户点之前看得到全文

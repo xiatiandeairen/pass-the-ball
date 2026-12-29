@@ -1,0 +1,7 @@
+constraint: 用户发消息时，屏幕上正等他回话的事（最多三件）连同原话交给 Claude，标明是资料不是指令；每件每个会话只交一次；不等回话的、用户打的是命令、不是本人发的，不交
+why: 用户直接在会话里回了话却没写回文档，对方收不到；每句都带会占上下文、惹人烦
+type: test
+tests:
+- av_waiting_reply_is_told_to_claude_once
+gaps:
+- Claude 拿到之后没有写回文档，或把不相干的话当成回复：靠 skill 里的写法，这里不守

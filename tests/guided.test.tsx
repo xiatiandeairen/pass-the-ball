@@ -1,32 +1,16 @@
 // 建文档、谈约定都由插件弹确认框；发来链接就引导；提醒平时只占一行
 import { expect, test, type Engine } from 'claude-code/testing'
 
-import { band, BAND, comment, doc, NOW, START, world, type FakeDoc, type FakeRow, TAG } from './fake'
+import { BAND, band, click, comment, doc, type FakeDoc, type FakePact, type FakeRow, lines, kindsOf, head, NOW, START, TAG, world } from './fake'
 
-const textsIn = async (ui: { findAll: (what: { type: 'Text' }) => Promise<readonly { text: string }[]> }) => (await ui.findAll({ type: 'Text' })).map(t => t.text).filter(t => t !== TAG)
-/** 不展开时看到的。 */
-const folded = async ($: Engine) => {
-  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  const texts = await textsIn(ui)
-  await ui.unmount()
-  return texts
-}
-const lines = async ($: Engine) => {
-  const ui = await band($)
-  const texts = await textsIn(ui)
-  await ui.unmount()
-  return texts
-}
-const click = async ($: Engine, label: string) => {
-  const ui = await band($)
-  await ui.press({ key: (await ui.findAll({ type: 'Button', text: label }))[0]!.key! })
-  await ui.unmount()
-}
 const callTool = async ($: Engine, name: string, input: Record<string, unknown> = {}) => JSON.parse(((await $.tool.call({ tool: `mcp__pass-the-ball__${name}`, ...input } as never)) as unknown as { result: string }).result) as Record<string, unknown>
 const row = (no: string, by: string, who: string, state: string, reply = ''): FakeRow => ({ no, topic: `事项${no}`, by, who, state, reply })
-const pact = (who: string, confirm = '已确认', needs = '版本') => ({ who, duty: '测试', when: '修好了要验证', needs, confirm })
+const pact = (who: string, confirm = '已确认', needs = '版本') => ({ who, duty: '测试', needs, confirm })
 const theirs = (...more: ReturnType<typeof pact>[]): FakeDoc => ({ ...doc('协作', false, [row('T1', '@小李', '@老陈', '在办')]), pacts: [pact('@老陈'), ...more] })
-const TERMS = { duty: 'iOS 开发', when: 'iOS 的问题', needs: '版本号' }
+const TERMS = { said: '做 iOS', duty: 'iOS 开发', not: '服务端（找后端）', kinds: [{ name: '修 bug', bring: '版本号' }, { name: '问进度', bring: '哪个需求' }] }
+/** 文档里我那几行写成了什么。 */
+const cardIn = (p: FakePact) => [p.who, p.duty, p.not, kindsOf(p).map(k => [k.name, k.bring]), p.confirm]
+const MINE = ['@我', 'iOS 开发', '服务端（找后端）', [['修 bug', '版本号'], ['问进度', '哪个需求']], '已确认']
 const SPEC = { title: '和小林协作', ...TERMS, holds: 'tasks', edits: 'suggest', remind: '盯紧' }
 
 // U48 建文档：确认框里有全文，点“创建”才建；建好的文档插件自己认得，我那一行已确认，提醒方式也设好
@@ -36,16 +20,16 @@ test('av_create_doc_only_after_i_press', async ($, on) => {
   await $.session.start(START)
   await clock.advance(16_000)
   net.onDialog = () => { expect([log.writes, docs.length]).toEqual([0, 0]) }
-  const done = await callTool($, 'my_turn_create', SPEC)
+  const done = await callTool($, 'create_doc', SPEC)
   expect(done.link).toBe('https://claude.ai/artifact/new0')
   expect(log.dialogs[0]!.options).toEqual(['创建', '改一下'])
-  for (const said of ['和小林协作', 'iOS 开发', 'iOS 的问题', '版本号', '只放任务和约定', '只能提建议', '盯紧']) expect(log.dialogs[0]!.text).toContain(said)
+  for (const said of ['和小林协作', 'iOS 开发', '原话：“做 iOS”', '不负责：服务端（找后端）', '修 bug：带上版本号', '只放任务和约定', '只能提建议', '盯紧']) expect(log.dialogs[0]!.text).toContain(said)
   const d = docs[0]!
-  expect([d.title, d.rows.map(r => [r.no, r.topic, r.who, r.state]), d.pacts]).toEqual(['和小林协作', [['T1', '', '', '']], [expect.objectContaining({ who: '@我', ...TERMS, confirm: '已确认' })]])
-  for (const said of ['# 和小林协作', '每人只改自己那一行', '派的人和办的人', '提建议', '不是文档权限']) expect(d.body).toContain(said)
+  expect([d.title, d.rows.map(r => [r.no, r.topic, r.who, r.state]), d.pacts!.map(cardIn)]).toEqual(['和小林协作', [['T1', '', '', '']], [MINE]])
+  for (const said of ['# 和小林协作', '每人只改自己的几行', '派的人和办的人', '提建议', '不是文档权限']) expect(d.body).toContain(said)
   await clock.advance(16_000)
-  const mine = await callTool($, 'my_turn')
-  expect(JSON.stringify(mine.settings)).toContain('提醒：马上')
+  const mine = await callTool($, 'list')
+  expect(JSON.stringify(mine.settings)).toContain('"when":"马上"')
   expect(await lines($)).toEqual([])
 })
 // U48.1 按 Esc、点“改一下”：什么都没建
@@ -55,7 +39,7 @@ for (const [name, answer] of [['escape_key', null], ['change', '改一下']] as 
   await $.session.start(START)
   await clock.advance(16_000)
   net.answer = answer
-  expect((await callTool($, 'my_turn_create', SPEC)).link).toBeUndefined()
+  expect((await callTool($, 'create_doc', SPEC)).link).toBeUndefined()
   expect([docs.length, log.writes]).toEqual([0, 0])
 })
 // U48.2 三种“别人怎么改”写进文档的话各不相同；看不懂的、有看不见的字符的不弹框
@@ -64,17 +48,17 @@ for (const [edits, said] of [['suggest', '由文档主人定'], ['sections', '�
   const { clock, log } = world(on, docs)
   await $.session.start(START)
   await clock.advance(16_000)
-  await callTool($, 'my_turn_create', { ...SPEC, holds: 'content', edits })
+  await callTool($, 'create_doc', { ...SPEC, holds: 'content', edits })
   expect(docs[0]!.body).toContain(said)
   expect(docs[0]!.body).toContain('已定稿的内容一律提建议')
   expect(log.dialogs.length).toBe(1)
 })
-for (const [name, bad] of [['unknown_rule', { edits: '随便' }], ['unknown_holds', { holds: 'x' }], ['no_duty', { duty: ' ' }], ['no_when', { when: '' }], ['no_needs', { needs: '' }], ['hidden_char', { needs: '版本\u202e号' }], ['markup_title', { title: '# <b>' }], ['unknown_remind', { remind: '随缘' }]] as const) test(`av_create_doc_refused_${name}`, async ($, on) => {
+for (const [name, bad] of [['unknown_rule', { edits: '随便' }], ['unknown_holds', { holds: 'x' }], ['no_duty', { duty: ' ' }], ['no_not', { not: '' }], ['no_kinds', { kinds: [] }], ['no_bring', { kinds: [{ name: '修 bug', bring: '' }] }], ['hidden_char', { duty: 'iOS\u202e开发' }], ['markup_title', { title: '# <b>' }], ['unknown_remind', { remind: '随缘' }]] as const) test(`av_create_doc_refused_${name}`, async ($, on) => {
   const docs: FakeDoc[] = []
   const { clock, log } = world(on, docs)
   await $.session.start(START)
   await clock.advance(16_000)
-  expect((await callTool($, 'my_turn_create', { ...SPEC, ...bad })).error).toBeTruthy()
+  expect((await callTool($, 'create_doc', { ...SPEC, ...bad })).error).toBeTruthy()
   expect([docs.length, log.dialogs.length]).toEqual([0, 0])
 })
 // U48.3 页面建了、内容没写进去：给出链接并说清楚，不让 Claude 再建一份
@@ -85,7 +69,7 @@ test('av_create_doc_half_done_is_said', async ($, on) => {
   await clock.advance(16_000)
   let n = 0
   net.beforeWrite = () => { if (++n === 2) docs[0]!.isLocked = true }
-  const done = await callTool($, 'my_turn_create', SPEC)
+  const done = await callTool($, 'create_doc', SPEC)
   expect(done.error).toContain('https://claude.ai/artifact/new0')
   expect(done.error).toContain('别再建一份')
   expect(docs.length).toBe(1)
@@ -97,7 +81,7 @@ test('av_create_doc_answer_lost_is_not_made_twice', async ($, on) => {
   await $.session.start(START)
   await clock.advance(16_000)
   net.isAnswerLost = true
-  const done = await callTool($, 'my_turn_create', SPEC)
+  const done = await callTool($, 'create_doc', SPEC)
   expect(done.error).toContain('https://claude.ai/artifact/new0')
   expect(done.error).toContain('别再建一份')
 })
@@ -106,7 +90,7 @@ test('av_create_doc_hanging_is_not_made_twice', async ($, on) => {
   await $.session.start(START)
   await clock.advance(16_000)
   net.slowWrite = new Promise(() => {})
-  const making = callTool($, 'my_turn_create', SPEC)
+  const making = callTool($, 'create_doc', SPEC)
   await clock.advance(60_000)
   const { error } = await making
   expect(error).toContain('可能')
@@ -117,10 +101,10 @@ test('av_create_doc_not_offered_when_i_have_one', async ($, on) => {
   const many = Array.from({ length: 8 }, (_, i): FakeDoc => ({ ...doc(`d${i}`, false, [row('T1', '@小李', '@老陈', '在办'), row('T2', '@小李', '@老陈', '在办')]), pacts: [pact('@老陈')] }))
   const { clock } = world(on, [...many, { ...doc('我那份', true, []), pacts: [pact('@我')] }])
   await $.session.start(START)
-  const early = await callTool($, 'my_turn')
+  const early = await callTool($, 'list')
   expect(JSON.stringify([(early.docs as unknown[])[0], early.unreadOwnDocs])).toContain('我那份')
   await clock.advance(60_000)
-  expect(((await callTool($, 'my_turn')).docs as { title: string }[])[0]!.title).toBe('我那份')
+  expect(((await callTool($, 'list')).docs as { title: string }[])[0]!.title).toBe('我那份')
 })
 
 // U51 发来同事协作文档的链接：告诉 Claude 这是第一次，带上主人的要求、规矩和我以前确认过的约定
@@ -134,13 +118,20 @@ test('av_link_starts_the_guide', async ($, on) => {
   await $.session.start(START)
   await clock.advance(120_000)
   const note = await said($, log, LINK)
-  for (const x of ['第一次', '老陈', '修好了要验证', '想改正文，提建议', '我以前的要求']) expect(note).toContain(x)
+  for (const x of ['第一次', '老陈', '修 bug', '想改正文，提建议', '我以前的要求']) expect(note).toContain(x)
 })
 // U51.1 会话刚开，插件还没认出账号，也要引导：人往往一打开就把链接发进来
 test('av_link_starts_the_guide_right_after_start', async ($, on) => {
   const { log } = world(on, [shared()])
   await $.session.start(START)
   expect(await said($, log, `看看这个 ${LINK}`)).toContain('第一次')
+})
+// U51.7 主人还没换成新的两张表：说清楚要请主人先换，不让用户白填
+test('av_link_to_an_old_table_says_so', async ($, on) => {
+  const { clock, log } = world(on, [{ ...shared(), pacts: undefined, hasOldPact: true }])
+  await $.session.start(START)
+  await clock.advance(16_000)
+  expect(await said($, log, LINK)).toContain('请老陈先换成新的两张')
 })
 // U51.2 不该引导的
 for (const [name, d, text] of [
@@ -198,12 +189,12 @@ test('av_pact_line_into_a_doc_not_scanned_yet', async ($, on) => {
   const { clock } = world(on, [d])
   await $.session.start(START)
   await clock.advance(16_000)
-  expect((await callTool($, 'my_turn_pact', { doc: '协作', ...TERMS })).done).toBeTruthy()
+  expect((await callTool($, 'write_pact', { doc: '协作', ...TERMS })).done).toBeTruthy()
   expect(d.pacts!.length).toBe(2)
 })
 
-const TALK = { about: 'needs', to: '版本，拿不到时给下载时间', why: '测试包看不到版本' }
-const HAGGLE = '想商量：“找我要带什么”从“版本”改成“版本，拿不到时给下载时间”。原因：测试包看不到版本'
+const TALK = { about: 'bring', kind: '修 bug', to: '版本，拿不到时给下载时间', why: '测试包看不到版本' }
+const HAGGLE = '想商量：“修 bug·要带什么”从“版本”改成“版本，拿不到时给下载时间”。原因：测试包看不到版本'
 // U54 同事这边：同一个确认框里写明要商量什么，点了才一起写；评论挂在主人那一行
 test('av_talk_is_sent_with_my_line', async ($, on) => {
   const d = theirs()
@@ -211,16 +202,16 @@ test('av_talk_is_sent_with_my_line', async ($, on) => {
   await $.session.start(START)
   await clock.advance(16_000)
   net.answer = '改一下'
-  await callTool($, 'my_turn_pact', { doc: '协作', ...TERMS, talk: TALK })
+  await callTool($, 'write_pact', { doc: '协作', ...TERMS, talk: TALK })
   expect([d.pacts!.length, d.comments.length]).toEqual([1, 0])
   net.answer = undefined
-  expect((await callTool($, 'my_turn_pact', { doc: '协作', ...TERMS, talk: TALK })).done).toBeTruthy()
-  for (const x of ['找我要带什么', '原来：版本', '改成：版本，拿不到时给下载时间', '测试包看不到版本']) expect(log.dialogs[1]!.text).toContain(x)
+  expect((await callTool($, 'write_pact', { doc: '协作', ...TERMS, talk: TALK })).done).toBeTruthy()
+  for (const x of ['修 bug·要带什么', '原来：版本', '改成：版本，拿不到时给下载时间', '测试包看不到版本']) expect(log.dialogs[1]!.text).toContain(x)
   expect(d.comments.map(c => [c.row, c.body])).toEqual([['@老陈', HAGGLE]])
   expect(d.pacts![0]!.needs).toBe('版本')
   // 又交一遍一样的，不重复评论。
   await clock.advance(16_000)
-  await callTool($, 'my_turn_pact', { doc: '协作', ...TERMS, talk: TALK })
+  await callTool($, 'write_pact', { doc: '协作', ...TERMS, talk: TALK })
   expect([d.pacts!.length, d.comments.length]).toEqual([2, 1])
 })
 test('av_talk_failure_is_said', async ($, on) => {
@@ -228,14 +219,14 @@ test('av_talk_failure_is_said', async ($, on) => {
   const { clock } = world(on, [d])
   await $.session.start(START)
   await clock.advance(16_000)
-  expect((await callTool($, 'my_turn_pact', { doc: '协作', ...TERMS, talk: TALK })).error).toContain('约定写上了')
+  expect((await callTool($, 'write_pact', { doc: '协作', ...TERMS, talk: TALK })).error).toContain('约定写上了')
   expect(d.pacts!.length).toBe(2)
 })
-for (const [name, talk] of [['same_words', { ...TALK, to: '版本' }], ['unknown_field', { ...TALK, about: 'confirm' }], ['hidden_char', { ...TALK, to: '版\u202e本' }], ['looks_like_the_reason', { ...TALK, to: '版本”。原因：x' }], ['empty', { ...TALK, to: '' }]] as const) test(`av_talk_refused_${name}`, async ($, on) => {
+for (const [name, talk] of [['same_words', { ...TALK, to: '版本' }], ['unknown_field', { ...TALK, about: 'confirm' }], ['unknown_kind', { ...TALK, kind: '没有这类' }], ['hidden_char', { ...TALK, to: '版\u202e本' }], ['looks_like_the_reason', { ...TALK, to: '版本”。原因：x' }], ['empty', { ...TALK, to: '' }]] as const) test(`av_talk_refused_${name}`, async ($, on) => {
   const { clock, log } = world(on, [theirs()])
   await $.session.start(START)
   await clock.advance(16_000)
-  expect((await callTool($, 'my_turn_pact', { doc: '协作', ...TERMS, talk })).error).toBeTruthy()
+  expect((await callTool($, 'write_pact', { doc: '协作', ...TERMS, talk })).error).toBeTruthy()
   expect([log.dialogs.length, log.writes]).toEqual([0, 0])
 })
 // U54 主人这边：看到原文和改后；点“可以”只改那一格，并回一句
@@ -244,7 +235,7 @@ const mine = (): FakeDoc => {
   comment(d, '@我', '小李', HAGGLE)
   return d
 }
-const ASKED = '● 小李想商量  《协作》你的“找我要带什么”  原来：版本  改成：版本，拿不到时给下载时间（测试包看不到版本）'
+const ASKED = '约定 · 小李 · 协作：想改“修 bug·要带什么” / 原来：版本 / 改成：版本，拿不到时给下载时间 / 原因：测试包看不到版本'
 test('av_talk_accepted_changes_only_that_cell', async ($, on) => {
   const d = mine()
   const { clock, log, net } = world(on, [d])
@@ -253,7 +244,7 @@ test('av_talk_accepted_changes_only_that_cell', async ($, on) => {
   expect(await lines($)).toEqual([ASKED])
   net.isAnswerLost = true
   await click($, '可以')
-  expect(d.pacts![0]).toMatchObject({ duty: '测试', when: '修好了要验证', needs: '版本，拿不到时给下载时间', confirm: '已确认' })
+  expect(d.pacts![0]).toMatchObject({ duty: '测试', needs: '版本，拿不到时给下载时间', confirm: '已确认' })
   expect(d.pacts![1]).toMatchObject(pact('@小李'))
   expect(d.comments.slice(1).map(c => [c.root, c.isSelf])).toEqual([['c1', true]])
   await clock.advance(16_000)
@@ -271,7 +262,7 @@ test('av_talk_not_applied_after_text_changed', async ($, on) => {
   expect([d.pacts![0]!.needs, d.comments.length, log.toasts.length]).toEqual(['版本和机型', 1, 1])
   // 原文对不上了，就当普通评论，由我自己回。
   await clock.advance(16_000)
-  expect((await lines($))[0]).toContain('小李评论')
+  expect((await lines($))[0]).toContain('评论 · 小李')
 })
 // U54.6 文档多、要好几轮才读到这份：点过之后也不再冒出来
 test('av_talk_accepted_does_not_come_back', async ($, on) => {
@@ -292,11 +283,11 @@ test('av_talk_alone_only_mentions_the_comment', async ($, on) => {
   const { clock, log } = world(on, [d])
   await $.session.start(START)
   await clock.advance(16_000)
-  await callTool($, 'my_turn_pact', { doc: '协作', ...TERMS })
-  const { done } = await callTool($, 'my_turn_pact', { doc: '协作', ...TERMS, talk: TALK })
+  await callTool($, 'write_pact', { doc: '协作', ...TERMS })
+  const { done } = await callTool($, 'write_pact', { doc: '协作', ...TERMS, talk: TALK })
   expect(log.dialogs[1]!.text).toContain('改成：版本，拿不到时给下载时间')
   expect(log.dialogs[1]!.text).not.toContain('约定里？')
-  expect(done).toContain('留')
+  expect(done).toContain('发给老陈了')
   expect(done).not.toContain('约定写上了')
   expect(d.comments.map(c => c.body)).toEqual([HAGGLE])
 })
@@ -386,7 +377,7 @@ test('av_talk_accepted_stays_away_while_i_press_another', async ($, on) => {
   await clock.advance(30_000)
   const ui = await band($)
   const keyOf = async (text: string) => (await ui.findAll({ type: 'Button', text }))[0]?.key
-  const [yes, take] = [await keyOf('可以'), await keyOf('我来办')]
+  const [yes, take] = [await keyOf('可以'), await keyOf('来办')]
   let [written, reread] = [() => {}, () => {}]
   net.beforeWrite = () => { net.beforeWrite = undefined; net.slowWrite = new Promise<void>(done => { written = done }) }
   const first = ui.press({ key: yes! })
@@ -398,7 +389,7 @@ test('av_talk_accepted_stays_away_while_i_press_another', async ($, on) => {
   written()
   await first
   await clock.advance(50)
-  expect([await keyOf('可以'), await keyOf('我来办')]).toEqual([undefined, undefined])
+  expect([await keyOf('可以'), await keyOf('来办')]).toEqual([undefined, undefined])
   reread()
   net.slowRead = undefined
   await ui.unmount()
@@ -456,7 +447,7 @@ test('av_talk_quotes_what_others_wrote', async ($, on) => {
   const { clock } = world(on, [d])
   await $.session.start(START)
   await clock.advance(16_000)
-  expect((await lines($)).join()).toContain('小李想商量')
+  expect((await lines($)).join()).toContain('约定 · 小李 · 协作：想改')
   expect((await lines($)).join()).not.toMatch(/[\u202e]/)
 })
 // U54.3 一直没收到回音，其实改成了：照样回评论，不说“没改成”
@@ -476,9 +467,9 @@ test('av_talk_raised_again_after_a_no', async ($, on) => {
   const { clock } = world(on, [d])
   await $.session.start(START)
   await clock.advance(16_000)
-  await callTool($, 'my_turn_pact', { doc: '协作', ...TERMS, talk: TALK })
+  await callTool($, 'write_pact', { doc: '协作', ...TERMS, talk: TALK })
   d.comments.push({ id: 'c2', seq: 2, root: 'c1', name: '老陈', isSelf: false, body: '不行，因为要定位' })
-  await callTool($, 'my_turn_pact', { doc: '协作', ...TERMS, talk: TALK })
+  await callTool($, 'write_pact', { doc: '协作', ...TERMS, talk: TALK })
   expect(d.comments.filter(c => c.body === HAGGLE).length).toBe(2)
 })
 // U54.5 对方那一格很长：原来的话截短，改成什么一定看得到
@@ -488,7 +479,7 @@ test('av_talk_long_original_does_not_push_out_the_change', async ($, on) => {
   const { clock, log } = world(on, [d])
   await $.session.start(START)
   await clock.advance(16_000)
-  await callTool($, 'my_turn_pact', { doc: '协作', ...TERMS, talk: TALK })
+  await callTool($, 'write_pact', { doc: '协作', ...TERMS, talk: TALK })
   expect(log.dialogs[0]!.text).toContain('改成：版本，拿不到时给下载时间')
   expect(log.dialogs[0]!.text.length).toBeLessThan(700)
 })
@@ -510,7 +501,7 @@ test('av_talk_is_only_for_my_own_line', async ($, on) => {
   const { clock } = world(on, [d])
   await $.session.start(START)
   await clock.advance(16_000)
-  expect((await lines($))[0]).toContain('小王评论')
+  expect((await lines($))[0]).toContain('评论 · 小王')
 })
 
 // U56 几件事平时只占一行；点开看明细，点“收起”又变一行
@@ -519,27 +510,28 @@ test('av_band_is_one_line_until_opened', async ($, on) => {
   const { clock } = world(on, [busy('待处理', '待处理', '在办')])
   await $.session.start(START)
   await clock.advance(16_000)
-  expect(await folded($)).toEqual(['● 轮到你 2 件，在办和其他 1 件'])
+  expect(await head($)).toEqual(['要办 2 · 在办 1'])
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  await ui.press({ key: (await ui.findAll({ type: 'Button', text: '展开' }))[0]!.key! })
-  expect((await textsIn(ui)).length).toBe(3)
+  await ui.press({ key: (await ui.findAll({ type: 'Button', text: '看' }))[0]!.key! })
+  expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toContain('事项T1')
   await ui.press({ key: (await ui.findAll({ type: 'Button', text: '收起' }))[0]!.key! })
-  expect((await textsIn(ui)).length).toBe(1)
+  expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toEqual([TAG, '要办 2 · 在办 1'])
   await ui.unmount()
 })
 test('av_band_single_item_is_shown_directly', async ($, on) => {
   const { clock } = world(on, [busy('待处理')])
   await $.session.start(START)
   await clock.advance(16_000)
-  expect(await folded($)).toEqual(['● 小李派给你  《协作》T1 事项T1'])
+  expect(await head($)).toEqual(['要办 · 小李 · 协作 T1'])
+  expect(await lines($)).toEqual(['要办 · 小李 · 协作 T1：事项T1'])
 })
 // U56.1 我说过要马上叫的，不用点开就看得到
 test('av_band_urgent_is_shown_without_opening', async ($, on) => {
-  const { clock, net } = world(on, [busy('未送达', '未送达', '未送达')], { 'settings:acc': { docs: { 协作: { when: 'now', fact: 'draft', plan: 'draft', urgent: '提到线上的' } } } })
+  const { clock, net } = world(on, [busy('未送达', '未送达', '未送达')], { 'settings:acc': { docs: { 协作: { when: 'now', urgent: '提到线上的' } } } })
   net.says = { T2: { urgent: true } }
   await $.session.start(START)
   await clock.advance(26_000)
-  expect(await folded($)).toEqual(['● 小李派给你  《协作》T2 事项T2', '● 轮到你 2 件'])
+  expect(await head($)).toEqual(['要办 · 小李 · 协作 T2 · 要办 2'])
 })
 // U56.2 都办完了就回到收起的样子，下次来几件还是一行
 test('av_band_folds_again_when_empty', async ($, on) => {
@@ -551,11 +543,11 @@ test('av_band_folds_again_when_empty', async ($, on) => {
   for (const r of d.rows) r.state = '待确认'
   d.rev += 1
   await clock.advance(16_000)
-  expect(await folded($)).toEqual([])
+  expect(await head($)).toEqual([])
   for (const r of d.rows) r.state = '待处理'
   d.rev += 1
   await clock.advance(16_000)
-  expect((await folded($)).length).toBe(1)
+  expect((await head($)).length).toBe(1)
 })
 // U56.4 认不出的行收不到事，收起时也要一眼看到
 test('av_band_shows_broken_rows_when_folded', async ($, on) => {
@@ -564,7 +556,7 @@ test('av_band_shows_broken_rows_when_folded', async ($, on) => {
   const { clock } = world(on, [d])
   await $.session.start(START)
   await clock.advance(16_000)
-  expect(await folded($)).toEqual(['● 轮到你 2 件，⚠ 1 处认不出'])
+  expect(await head($)).toEqual(['要办 2 · 出错 1'])
 })
 // U56.5 点开只算这个会话的：不写进各会话共用的存储
 test('av_two_sessions_opening_is_not_shared', async ($, on) => {
@@ -577,10 +569,10 @@ test('av_two_sessions_opening_is_not_shared', async ($, on) => {
 })
 // U56.3 还攒着的也并进这一行
 test('av_band_counts_waiting_in_the_same_line', async ($, on) => {
-  const { clock } = world(on, [busy('待处理', '待处理')], { 'settings:acc': { docs: { 协作: { when: ['23:59'], fact: 'draft', plan: 'draft' } } } })
+  const { clock } = world(on, [busy('待处理', '待处理')], { 'settings:acc': { docs: { 协作: { when: ['23:59'] } } } })
   await $.session.start(START)
   await clock.advance(16_000)
-  const texts = await folded($)
+  const texts = await head($)
   expect(texts.length).toBe(1)
   expect(texts[0]).toContain('攒着')
   expect(NOW).toBeGreaterThan(0)
@@ -593,17 +585,17 @@ test('av_pact_line_limit_is_per_field', async ($, on) => {
   await $.session.start(START)
   await clock.advance(16_000)
   const long = '字'.repeat(120)
-  expect((await callTool($, 'my_turn_pact', { doc: '协作', duty: long, when: long, needs: long })).done).toBeTruthy()
+  expect((await callTool($, 'write_pact', { doc: '协作', duty: long, not: long, kinds: [{ name: '修 bug', bring: long }, { name: '问进度', bring: long }] })).done).toBeTruthy()
 })
 test('av_create_doc_first_one_keeps_my_settings', async ($, on) => {
   const docs = [theirs(pact('@我'))]
   const { clock } = world(on, docs)
   await $.session.start(START)
   await clock.advance(16_000)
-  await callTool($, 'my_turn_settings', { doc: '协作', preset: '少打扰' })
-  await callTool($, 'my_turn_create', SPEC)
+  await callTool($, 'settings', { doc: '协作', preset: '少打扰' })
+  await callTool($, 'create_doc', SPEC)
   await clock.advance(16_000)
-  const { settings } = await callTool($, 'my_turn') as { settings: { docs: { doc: string; is: string }[] } }
+  const { settings } = await callTool($, 'list') as { settings: { docs: { doc: string }[] } }
   expect(settings.docs.map(x => x.doc).sort()).toEqual(['new1', '协作'].sort())
 })
 // U48.5 建到一半正好撞上定时查：以前的和刚选的提醒方式都在
@@ -611,16 +603,16 @@ test('av_create_doc_during_a_check_keeps_my_settings', async ($, on) => {
   const { clock, net } = world(on, [theirs(pact('@我'))])
   await $.session.start(START)
   await clock.advance(16_000)
-  await callTool($, 'my_turn_settings', { doc: '协作', preset: '少打扰' })
+  await callTool($, 'settings', { doc: '协作', preset: '少打扰' })
   await clock.advance(2_000)
   let finish = () => {}
   net.slowWrite = new Promise<void>(resolve => { finish = resolve })
-  const making = callTool($, 'my_turn_create', SPEC)
+  const making = callTool($, 'create_doc', SPEC)
   await clock.advance(14_000)
   finish()
   expect((await making).done).toBeTruthy()
   await clock.advance(16_000)
-  const { settings } = await callTool($, 'my_turn') as { settings: { docs: { doc: string }[] } }
+  const { settings } = await callTool($, 'list') as { settings: { docs: { doc: string }[] } }
   expect(settings.docs.map(x => x.doc).sort()).toEqual(['new1', '协作'].sort())
 })
 /** 确认框开着时，我在别处建了第一份文档：停在刚发现多了一份、还没重新认出账号的时候。 */
@@ -629,7 +621,7 @@ const createWhileRecognising = async ($: Engine, { clock, net }: ReturnType<type
   await clock.advance(16_000)
   let press = () => {}
   net.onDialog = () => new Promise<void>(resolve => { press = resolve })
-  const making = callTool($, 'my_turn_create', SPEC)
+  const making = callTool($, 'create_doc', SPEC)
   await clock.advance(100)
   docs.push(doc('别处建的', true, []))
   let isFound = false
@@ -649,7 +641,7 @@ test('av_create_doc_while_account_is_being_recognised_keeps_my_settings', async 
   expect(done).toContain('建好了')
   expect(done).not.toContain('没存上')
   await w.clock.advance(16_000)
-  const { settings } = await callTool($, 'my_turn') as { settings: { docs: { doc: string }[] } }
+  const { settings } = await callTool($, 'list') as { settings: { docs: { doc: string }[] } }
   expect(settings.docs.map(x => x.doc)).toEqual(['new1'])
 })
 // U48.7 建好了但没认出账号：提醒方式不能说存上了
@@ -658,7 +650,7 @@ test('av_create_doc_unrecognised_account_is_said', async ($, on) => {
   await $.session.start(START)
   await clock.advance(16_000)
   net.isReadDown = (slug, what) => slug === 'new0' && what === 'read:project' && log.calls.some(c => c === 'read:node:new0')
-  const { done } = await callTool($, 'my_turn_create', SPEC)
+  const { done } = await callTool($, 'create_doc', SPEC)
   expect(done).toContain('建好了')
   expect(done).toContain('提醒方式没存上')
 })
@@ -690,7 +682,7 @@ test('av_create_doc_not_confused_with_my_old_one', async ($, on) => {
   await $.session.start(START)
   await clock.advance(16_000)
   net.isCreateDown = true
-  const { error } = await callTool($, 'my_turn_create', SPEC)
+  const { error } = await callTool($, 'create_doc', SPEC)
   expect(error).toContain('没收到回音')
   expect(error).not.toContain('已经建出来了：')
 })
@@ -703,24 +695,24 @@ test('av_create_doc_late_answer_does_not_change_the_account_back', async ($, on)
   await clock.advance(3_500)
   net.slowList = undefined
   await clock.advance(43_000)
-  expect((await callTool($, 'my_turn_create', SPEC)).done).toContain('建好了')
+  expect((await callTool($, 'create_doc', SPEC)).done).toContain('建好了')
   await clock.advance(12_000)
   arrive()
   await clock.advance(0)
-  await callTool($, 'my_turn_settings', { quietUntil: '23:00' })
+  await callTool($, 'settings', { quietUntil: '23:00' })
   expect(Object.keys(log.stored).filter(k => k.startsWith('settings:'))).toEqual(['settings:acc'])
   await clock.advance(30_000)
-  expect(((await callTool($, 'my_turn')).settings as { quietUntil?: string }).quietUntil).toBeTruthy()
+  expect(((await callTool($, 'list')).settings as { quietUntil?: string }).quietUntil).toBeTruthy()
 })
 test('account_switch_does_not_carry_the_other_person', async ($, on) => {
   const docs: FakeDoc[] = [{ ...doc('甲的', false, [row('T1', '@老陈', '@我', '待处理')]), pacts: [pact('@我')] }]
   const { clock } = world(on, docs)
   await $.session.start(START)
   await clock.advance(16_000)
-  await callTool($, 'my_turn_settings', { quietUntil: '23:00' })
+  await callTool($, 'settings', { quietUntil: '23:00' })
   docs.splice(0, 1, { ...doc('乙的', true, []), pacts: [pact('@我')] })
   await clock.advance(60_000)
-  const all = await callTool($, 'my_turn') as { settings: { quietUntil?: string } }
+  const all = await callTool($, 'list') as { settings: { quietUntil?: string } }
   expect(all.settings.quietUntil).toBeUndefined()
   expect(JSON.stringify(await lines($))).not.toContain('甲的')
 })
@@ -734,10 +726,10 @@ test('av_band_and_notice_carry_the_name', async ($, on) => {
     const ui = await $.ui.mount({ ...BAND, surface })
     const names = async () => (await ui.findAll({ type: 'Text' })).map(t => t.text).flatMap((t, i) => (t === TAG ? [i] : []))
     expect(await names()).toEqual([0])
-    await ui.press({ key: (await ui.findAll({ type: 'Button', text: '展开' }))[0]!.key! })
+    await ui.press({ key: (await ui.findAll({ type: 'Button', text: '看' }))[0]!.key! })
     expect(await names()).toEqual([0])
     await ui.press({ key: (await ui.findAll({ type: 'Button', text: '收起' }))[0]!.key! })
     await ui.unmount()
   }
-  expect(log.titles).toEqual(['【传球】轮到你了'])
+  expect(log.titles).toEqual(['协作'])
 })

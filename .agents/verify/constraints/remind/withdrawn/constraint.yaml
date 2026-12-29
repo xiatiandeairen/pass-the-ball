@@ -17,3 +17,5 @@ tests:
 - av_shared_sent_back_carries_the_reason_of_the_one_who_asked
 - av_shared_typed_asker_is_treated_as_somebody_else
 update_when: 等多久没贴回来才算删了，这个时间变了
+gaps:
+- 真 claude.ai 文档的返回和测试里的假文档不一样：表格、评论、下拉框的格式变了，测试照样过

@@ -2,20 +2,23 @@
 export type Item = {
   /** 同一件事在同一次状态里不变，用来判断有没有弹过通知、有没有点过“知道了”。 */
   key: string
-  kind: 'ask' | 'sentback' | 'doing' | 'answer' | 'comment' | 'gone' | 'handed' | 'bad' | 'lack' | 'pact' | 'agreed' | 'talk' | 'suggest' | 'stale'
-    /** 下面几种不是文档里的事，由插件自己生成：替我代答了、要不要以后直接答、选一档提醒、还攒着几件。 */
-    | 'answered' | 'open' | 'choose' | 'waiting'
+  kind: 'ask' | 'kept' | 'old' | 'sentback' | 'doing' | 'answer' | 'comment' | 'gone' | 'handed' | 'bad' | 'lack' | 'pact' | 'agreed' | 'talk' | 'suggest' | 'stale'
+    /** 下面几种不是文档里的事，由插件自己生成：代答了、要不要以后直接答、要不要以后直接叫本人、选一档提醒、还攒着几件。 */
+    | 'answered' | 'open' | 'close' | 'choose' | 'waiting'
   slug: string
   /** 行的 id；不在表里的事（评论在正文上、行已删）为空。 */
   row: string
+  /** 对方是谁。平时那一行只写类型、谁、哪里。 */
+  who: string
   /** 《文档名》T1，按钮填输入框时也用它指明是哪一件。 */
   where: string
+  /** 点开才看得到的正文，一块一行。 */
   text: string
   at: number
   /** 屏幕上显示的是哪一版回复：点“可以”时回复变了就不算数。 */
   reply?: string
   thread?: string
-  /** 提醒行上截短了的，这里是全文：判断急不急时用；事项改了，旧草稿就不再用。 */
+  /** 对方原来写的那段：事项改了，旧草稿就不再用。 */
   full?: string
   /** 回复格里有图片这类插件不该盖掉的，不给“发” */
   isLocked?: boolean
@@ -29,9 +32,11 @@ export type Item = {
   url?: string
   /** 替我拟好的回复，发之前给我看全文。 */
   draft?: string
-  /** 同事想把我那行约定的一格从 from 改成 to。 */
-  talk?: { term: 'duty' | 'when' | 'needs'; from: string; to: string }
-  /** 我说过要马上叫的：收起时也直接显示。 */
+  /** 同事想把我那张约定卡的一格从 from 改成 to。kind 是哪类事。 */
+  talk?: { term: 'duty' | 'not' | 'bring'; kind?: string; from: string; to: string }
+  /** 插件生成的建议说的是哪类事。 */
+  about?: string
+  /** 我说过要马上叫的：排最前。 */
   isUrgent?: boolean
   /** 是问题，但没有草稿：可以让后台去查。 */
   canDraft?: boolean

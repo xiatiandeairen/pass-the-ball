@@ -3,24 +3,13 @@ import { expect, test, type Engine } from 'claude-code/testing'
 
 import { plainText } from '../hooks/table'
 import { newDoc } from '../hooks/turn'
-import { band, doc, edit, NOW, START, world, xmlOf, type FakeDoc, TAG } from './fake'
+import { click, doc, edit, type FakeDoc, lines, NOW, START, world, xmlOf } from './fake'
 
-const lines = async ($: Engine) => {
-  const ui = await band($)
-  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text).filter(t => t !== TAG)
-  await ui.unmount()
-  return texts
-}
-const click = async ($: Engine, label: string) => {
-  const ui = await band($)
-  await ui.press({ key: (await ui.findAll({ type: 'Button', text: label }))[0]!.key! })
-  await ui.unmount()
-}
 const row = (no: string, who: string, state: string, reply = '') => ({ no, topic: `事项${no}`, who, state, reply })
 const pact = (who: string, confirm = '已确认', needs = 'Bug 带版本和复现步骤') => ({ who, duty: 'iOS 修复', needs, confirm })
 /** 老陈的文档，我确认过约定。 */
 const theirs = (...rows: ReturnType<typeof row>[]): FakeDoc => ({ ...doc('发版', false, rows), pacts: [pact('@我'), pact('@小李', '未确认')] })
-const SHOWN = ['● 老陈派给你  《发版》T1 事项T1']
+const SHOWN = ['要办 · 老陈 · 发版 T1：事项T1']
 
 // U18 约定等我确认：提醒一次，点可以才生效；别人的不提醒我
 test('av_pact_reminds_me_until_i_agree', async ($, on) => {
@@ -28,15 +17,15 @@ test('av_pact_reminds_me_until_i_agree', async ($, on) => {
   const { clock, log } = world(on, [d])
   await $.session.start(START)
   await clock.advance(26_000)
-  expect(await lines($)).toEqual(['● 请确认约定  《发版》你负责iOS 修复；找你要带：Bug 带版本和复现步骤'])
+  expect(await lines($)).toEqual(['约定 · 老陈 · 发版：等小林确认： / 负责：iOS 修复 / 不负责：需求（找产品） / 什么事来找： / · 修 bug：带上Bug 带版本和复现步骤'])
   expect(log.notices.length).toBe(1)
   await click($, '改一下')
-  expect(log.filled).toBe('《发版》约定里我那行改成：')
+  expect(log.filled).toBe('《发版》的约定改成：')
   await click($, '可以')
   await clock.advance(1_000)
   expect(d.pacts!.map(p => p.confirm)).toEqual(['未确认', '已确认'])
   // 顺手选一档提醒方式，选完就没了。
-  expect((await lines($)).map(l => l.slice(0, 13))).toEqual(['● 《发版》的事怎么叫你？'])
+  expect((await lines($)).map(l => l.split('？')[0])).toEqual(['建议 · 发版：这份文档的事怎么提醒'])
   await click($, '平常')
   expect(await lines($)).toEqual([])
 })
@@ -51,7 +40,7 @@ test('av_pact_changed_before_click_is_not_agreed', async ($, on) => {
   d.rev += 1
   await click($, '可以')
   expect(d.pacts![0]!.confirm).toBe('未确认')
-  expect(log.toasts).toEqual(['【传球】没改成：《发版》的约定刚被改过，看一眼最新内容再点'])
+  expect(log.toasts).toEqual(['【协作】没改成：《发版》的约定刚被改过，看一眼最新内容再点'])
 })
 
 // U20 缺信息：退回，办事人不被打扰；两件事合成一次问
@@ -64,7 +53,7 @@ test('av_lack_goes_back_without_disturbing_me', async ($, on) => {
   expect(d.rows.map(r => r.state)).toEqual(['待处理', '待补充', '未送达'])
   expect(d.rows[1]!.reply).toBe('agent：缺版本、复现步骤')
   expect(await lines($)).toEqual(SHOWN)
-  expect(log.notices).toEqual(['老陈派给你  《发版》T1 事项T1'])
+  expect(log.notices).toEqual(['要办 · 老陈 · 发版 T1'])
   expect(log.checked.length).toBe(1)
   // 我没被打扰过，后来撤回也不用告诉我。
   edit(d, 'T2', { state: '已撤回' })
@@ -78,13 +67,13 @@ test('av_lack_tells_owner_what_is_missing', async ($, on) => {
   const { clock, log } = world(on, [d])
   await $.session.start(START)
   await clock.advance(6_000)
-  expect(await lines($)).toEqual(['● 小王那边缺信息  《发版》T1：缺版本'])
+  expect(await lines($)).toEqual(['要补充 · 小王 · 发版 T1：缺版本 / 事项：事项T1'])
   expect(log.notices.length).toBe(1)
   await click($, '补上')
   expect(log.submitted).toBe('pass-the-ball:pass-the-ball 补上《发版》T1缺的信息')
   await click($, '照样发')
   // 留着“缺版本”会让人以为还缺。
-  expect([d.rows[0]!.state, d.rows[0]!.reply]).toEqual(['未送达', '按现有信息派出'])
+  expect([d.rows[0]!.state, d.rows[0]!.reply]).toEqual(['未送达', '按现有信息派出，还缺：版本'])
 })
 
 // U20.2 写进文档的只能是约定原话里的字，主对话的内容带不出去
@@ -108,7 +97,7 @@ for (const wait of [0, 20_000]) test(`av_lack_goes_back_only_once_${wait ? 'late
   await clock.advance(wait)
   edit(d, 'T1', { state: '未送达' })
   await clock.advance(12_000)
-  expect(await lines($)).toEqual(SHOWN)
+  expect(await lines($)).toEqual(['要办 · 老陈 · 发版 T1：事项T1 / 回复格里写着：缺版本'])
   expect(d.rows[0]!.state).toBe('待处理')
   expect([log.checked.length, log.notices.length]).toEqual([1, 1])
 })
@@ -257,18 +246,18 @@ test('av_lack_returned_row_deleted_stays_quiet', async ($, on) => {
   d.rows.shift()
   d.rev += 1
   await clock.advance(60_000)
-  expect(await lines($)).toEqual(['○ 在办  《发版》T2 事项T2'])
+  expect(await lines($)).toEqual(['在办 · 老陈 · 发版 T2：事项T2'])
   expect(log.notices).toEqual([])
 })
 
 // U18.2 点之前那行换成了别人：不替别人确认；我有两行时先问没确认的
 test('av_pact_row_handed_to_someone_else_is_not_agreed', async ($, on) => {
-  const d: FakeDoc = { ...doc('发版', false, []), pacts: [pact('@我'), pact('@我', '未确认', '提测带包号')] }
+  const d: FakeDoc = { ...doc('发版', false, []), pacts: [pact('@小李'), pact('@我', '未确认', '提测带包号')] }
   const { clock } = world(on, [d])
   await $.session.start(START)
   await clock.advance(6_000)
-  expect(await lines($)).toEqual(['● 请确认约定  《发版》你负责iOS 修复；找你要带：提测带包号'])
-  d.pacts![1]!.who = '@小李'
+  expect((await lines($)).map(l => l.split('· 修 bug')[1])).toEqual(['：带上提测带包号'])
+  d.pacts![1]!.who = '@小王'
   d.rev += 1
   await click($, '可以')
   expect(d.pacts![1]!.confirm).toBe('未确认')
@@ -344,7 +333,7 @@ test('av_pact_other_window_saw_a_newer_version', async ($, on) => {
   d.pacts![0]!.needs = '什么都不用带'
   d.rev += 1
   const box = JSON.parse(JSON.stringify(log.stored['box:guest']))
-  box.docs['发版'].pacts[0].needs.text = '什么都不用带'
+  box.docs['发版'].pacts[0].kinds[0].bring.text = '什么都不用带'
   await save('box:guest', box)
   await click($, '可以')
   expect([d.pacts![0]!.confirm, log.toasts.length]).toEqual(['未确认', 1])
@@ -373,12 +362,12 @@ for (const [kind, xml] of [['image', "<image id='.9' src='blob/1'/>"], ['mention
 
 // U20.7 同事自己写的回复，“照样发”不改它
 test('av_lack_resend_keeps_words_a_person_wrote', async ($, on) => {
-  const d = doc('发版', true, [row('T1', '@小王', '待补充', '缺版本，另外我查到是登录缓存的问题')])
+  const d = doc('发版', true, [row('T1', '@小王', '待补充', '缺版本，另外查到是登录缓存的问题')])
   const { clock } = world(on, [d])
   await $.session.start(START)
   await clock.advance(6_000)
   await click($, '照样发')
-  expect(d.rows[0]).toMatchObject({ state: '未送达', reply: '缺版本，另外我查到是登录缓存的问题' })
+  expect(d.rows[0]).toMatchObject({ state: '未送达', reply: '缺版本，另外查到是登录缓存的问题' })
 })
 
 // 在插件写的“缺……”后面补了话，也是人写的，“照样发”要留着
@@ -423,7 +412,7 @@ test('av_lack_not_checked_in_my_own_doc', async ($, on) => {
 test('plain_text_reads_like_the_page', () => {
   const text = plainText(xmlOf(theirs(row('T1', '@我', '未送达'))))
   expect(text).toContain('# 发版')
-  expect(text).toContain('T1 | 事项T1 | @我 | 未送达')
-  expect(text).toContain('@我 | iOS 修复 | Bug 带版本和复现步骤 | 已确认')
+  expect(text).toContain('T1 | 事项T1 | @小林 | 未送达')
+  expect(text).toContain('@小林 | 修 bug | Bug 带版本和复现步骤')
   expect(plainText("<doc><paragraph id='a.1'>超过 <ins s='1'>5</ins><del s='1'>10</del> 秒</paragraph></doc>")).toBe('超过 10 秒')
 })

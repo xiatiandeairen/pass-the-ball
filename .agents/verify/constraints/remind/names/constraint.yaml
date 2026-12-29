@@ -1,0 +1,14 @@
+constraint: 提醒行、按钮、确认框、右下角的提示和替用户建的文档里一律写名字，不出现“你”“我”；引用用户原话、同事写的内容除外
+why: 几个人看同一件事，“你、我”分不清是谁，用户说过容易晕
+type: test
+tests:
+- av_names_not_you_or_me
+- av_created_doc_has_no_you_or_me
+- av_band_stays_one_line_however_long
+- av_withdrawn_tells_previous_person
+- av_talk_accepted_changes_only_that_cell
+- av_pact_line_written_only_after_i_press
+- av_create_doc_only_after_i_press
+gaps:
+- 没有测试画出来的那种界面：只有测试走到的才查，比如只在断网时才弹的提示
+- Claude 在对话里自己说的话

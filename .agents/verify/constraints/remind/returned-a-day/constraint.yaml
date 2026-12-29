@@ -1,8 +1,11 @@
-constraint: 同事派给我的事退回后满 24 小时还没补，告诉我一次，写明缺什么、谁派的；点“给我看”就回到我手上。没满一天、已经补了的、派给别人的，不说
+constraint: 同事派给我的事退回后满 24 小时还没补，告诉我一次，写明缺什么、谁派的；点“拿回来办”就回到我手上。没满一天、已经补了的、派给别人的、派的人自己先留着的，不说
 why: 没装插件的同事收不到退回，不说的话两边都不知道，事情就卡住了
 type: test
 tests:
 - av_returned_for_a_day_is_told
 - av_returned_then_withdrawn_after_a_day
 - av_returned_then_withdrawn_before_a_day
+- av_kept_task_never_reaches_the_other_side_until_withdrawn
 update_when: 24 小时这个假设值改了
+gaps:
+- 24 小时是假设值，这里不判它合不合适

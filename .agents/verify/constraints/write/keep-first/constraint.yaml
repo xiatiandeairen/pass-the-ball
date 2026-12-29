@@ -1,0 +1,11 @@
+constraint: 派事时缺了对方要的东西、用户点了“先留着”：表里记着还缺什么，只提醒派的人；对方的插件从头到尾不提醒他，过了一天、撤回了也不说；补齐派出去，对方才收到
+why: 缺东西的事提前拦在派的人这边，对方的注意力才省得下来；半路叫了对方，先留着就没有意义
+type: test
+tests:
+- av_lacking_task_kept
+- av_kept_task_never_reaches_the_other_side_until_withdrawn
+- av_kept_task_never_reaches_the_other_side_until_filled_in
+update_when: “先留着”写进文档的那句话变了
+gaps:
+- 真 claude.ai 文档的返回和测试里的假文档不一样：表格、评论、下拉框的格式变了，测试照样过
+- 对方自己打开文档看到了那一行；没装插件的人本来就靠自己看

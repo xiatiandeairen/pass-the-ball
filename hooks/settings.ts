@@ -1,15 +1,14 @@
-// 每个人自己的设置：什么时候叫我、哪类问题能代答。只存在本机，别人看不到。
+// 每个人自己的设置：每类事怎么处理、什么时候叫我。只存在本机，别人看不到。
 
 /** 马上、忙完再说、攒到每天的这几个时间（HH:MM）。 */
 export type When = 'now' | 'idle' | string[]
 /** 直接答、先给我过目、找我本人。 */
 export type Handling = 'auto' | 'draft' | 'me'
+export type KindSetting = { how?: Handling; when?: When }
 export type Setting = {
   when: When
-  /** 问进度、问资料。 */
-  fact: Handling
-  /** 问方案。 */
-  plan: Handling
+  /** 约定里的每类事单独设的，按类名存。没设的先拟好，时间跟着整份文档。 */
+  kinds?: Record<string, KindSetting>
   /** 什么情况不管时机马上叫我，用户的原话。 */
   urgent?: string
 }
@@ -24,9 +23,9 @@ export type Settings = {
 }
 
 export const PRESETS: Record<string, Setting> = {
-  盯紧: { when: 'now', fact: 'draft', plan: 'me' },
-  平常: { when: 'idle', fact: 'draft', plan: 'draft' },
-  少打扰: { when: ['11:00', '17:00'], fact: 'auto', plan: 'draft' },
+  盯紧: { when: 'now' },
+  平常: { when: 'idle' },
+  少打扰: { when: ['11:00', '17:00'] },
 }
 export const NO_SETTINGS: Settings = { docs: {} }
 // 忙完再说最多等这么久。假设值，试用后再调。
@@ -37,6 +36,32 @@ export const isIgnored = (s: Settings, slug: string) => s.ignored?.includes(slug
 export const ignoreDoc = (s: Settings, slug: string, isOn: boolean): Settings => ({ ...s, ignored: [...(s.ignored ?? []).filter(x => x !== slug), ...(isOn ? [slug] : [])] })
 
 export const settingOf = (s: Settings, slug: string): Setting => s.docs[slug] ?? PRESETS['平常']!
+
+const kindOf = (s: Setting, kind?: string): KindSetting => (kind !== undefined && s.kinds && Object.hasOwn(s.kinds, kind) ? s.kinds[kind]! : {})
+/** 这类事怎么处理。归不进类的叫本人；没设过的先拟好。 */
+export const howOf = (s: Settings, slug: string, kind?: string): Handling => (kind ? (kindOf(settingOf(s, slug), kind).how ?? 'draft') : 'me')
+const setKind = (s: Settings, slug: string, kind: string, change: KindSetting): Settings => {
+  const old = settingOf(s, slug)
+  return { ...s, docs: { ...s.docs, [slug]: { ...old, kinds: { ...old.kinds, [kind]: { ...kindOf(old, kind), ...change } } } } }
+}
+/** 直接答错了：这类退回先拟好。本来就不是直接答的，不用改。 */
+export const distrust = (s: Settings, slug: string, kind: string): Settings | undefined => (howOf(s, slug, kind) === 'auto' ? setKind(s, slug, kind, { how: 'draft' }) : undefined)
+/** 类改了名字，设置跟着走。没有要改的就返回空。 */
+export const renameKinds = (s: Settings, slug: string, renamed: [string, string][]): Settings | undefined => {
+  const kinds = s.docs[slug]?.kinds
+  const moved = renamed.filter(([from]) => kinds && Object.hasOwn(kinds, from))
+  if (!kinds || moved.length === 0) return undefined
+  return { ...s, docs: { ...s.docs, [slug]: { ...settingOf(s, slug), kinds: Object.fromEntries(Object.entries(kinds).map(([k, v]) => [moved.find(([from]) => from === k)?.[1] ?? k, v])) } } }
+}
+/** 刚在一份新文档里定了约定：同名的类，照我在别的文档里设过的来。已经设过的不动；没有可沿用的返回空。 */
+export const inheritKinds = (s: Settings, slug: string, names: string[]): Settings | undefined => {
+  const found = names.flatMap(name => {
+    if (Object.hasOwn(s.docs[slug]?.kinds ?? {}, name)) return []
+    const other = Object.entries(s.docs).filter(([x, d]) => x !== slug && Object.hasOwn(d.kinds ?? {}, name)).at(-1)?.[1]
+    return other ? [[name, kindOf(other, name)] as const] : []
+  })
+  return found.length === 0 ? undefined : found.reduce((all, [name, one]) => setKind(all, slug, name, one), s)
+}
 
 /** 这一刻起，下一次到 HH:MM 是什么时候。 */
 export const nextAt = (clock: string, from: number): number | undefined => {
@@ -49,25 +74,31 @@ export const nextAt = (clock: string, from: number): number | undefined => {
 }
 
 /** 还要等到什么时候才叫我；不用等就返回空。底线和例外由调用的地方先判断好。 */
-export const waitOf = (s: Settings, slug: string, at: number, isUrgent: boolean, isBusy: boolean, now: number): { until: number; isIdle: boolean } | undefined => {
+export const waitOf = (s: Settings, slug: string, kind: string | undefined, at: number, isUrgent: boolean, isBusy: boolean, now: number): { until: number; isIdle: boolean } | undefined => {
   if (isUrgent || (s.peekedAt !== undefined && at <= s.peekedAt)) return undefined
-  const { when } = settingOf(s, slug)
+  const setting = settingOf(s, slug)
+  const when = kindOf(setting, kind).when ?? setting.when
   const slots = Array.isArray(when) ? when.flatMap(c => nextAt(c, at) ?? []) : []
   const base = when === 'idle' ? (isBusy ? at + IDLE_MS : 0) : slots.length > 0 ? Math.min(...slots) : 0
   const until = Math.max(base, s.quietUntil ?? 0)
   return until <= now ? undefined : { until, isIdle: when === 'idle' && until === base }
 }
 
-const HANDLING: Record<Handling, string> = { auto: '直接答', draft: '先过目', me: '找本人' }
-export const settingText = (s: Setting) =>
-  `提醒：${s.when === 'now' ? '马上' : s.when === 'idle' ? '忙完再说' : `攒到 ${s.when.join('、')}`}；问进度和资料：${HANDLING[s.fact]}；问方案：${HANDLING[s.plan]}${s.urgent ? `；马上叫我：${s.urgent}` : ''}`
+const HANDLING: Record<Handling, string> = { auto: '直接答', draft: '先拟好', me: '叫本人' }
+const whenText = (when: When) => (when === 'now' ? '马上' : when === 'idle' ? '忙完再说' : `攒到 ${when.join('、')}`)
+/** 一份文档现在怎么配的：整份的提醒时间，和约定里每类事各怎么处理。 */
+export const settingText = (s: Setting, names: string[] = []) => ({
+  when: whenText(s.when),
+  urgent: s.urgent,
+  kinds: names.map(kind => ({ kind, how: HANDLING[kindOf(s, kind).how ?? 'draft'], when: whenText(kindOf(s, kind).when ?? s.when) })),
+})
 
-const isHandling = (v: unknown): v is Handling => v === 'auto' || v === 'draft' || v === 'me'
+const isHandling = (v: unknown): v is Handling => typeof v === 'string' && Object.hasOwn(HANDLING, v)
 
-/** Claude 按用户说的话来改设置。看不懂的值不猜，返回哪里不对。 */
-export const changeSettings = (old: Settings, input: Record<string, unknown>, now: number): Settings | string => {
+/** Claude 按用户说的话来改设置。names 是这份文档里约定的几类事。看不懂的值不猜，返回哪里不对。 */
+export const changeSettings = (old: Settings, input: Record<string, unknown>, now: number, names: string[] = []): Settings | string => {
   const next: Settings = { ...old, docs: { ...old.docs } }
-  const { doc, preset, when, fact, plan, urgent, quietUntil } = input
+  const { doc, preset, when, kind, how, urgent, quietUntil } = input
   if (quietUntil !== undefined) {
     const [, month, day, clock] = /^(?:(\d{1,2})-(\d{1,2})\s+)?(\d{1,2}[:：]\d{2})$/.exec(String(quietUntil).trim()) ?? []
     // 只写了月日：今年的已经过了，就是明年的（年底设到一月初）。
@@ -78,22 +109,25 @@ export const changeSettings = (old: Settings, input: Record<string, unknown>, no
     if (until !== 0 && (until <= now || until > now + 30 * DAY_MS)) return 'quietUntil 要在现在之后、30 天以内'
     next.quietUntil = until || undefined
   }
-  const change = { preset, when, fact, plan, urgent }
+  const change = { preset, when, kind, how, urgent }
   if (Object.values(change).every(v => v === undefined)) return quietUntil === undefined ? '没有要改的' : next
-  if (typeof doc !== 'string' || !doc) return '要写明改哪份文档：doc 用 my_turn 返回的 doc'
-  if (preset !== undefined && !PRESETS[String(preset)]) return `preset 只有 ${Object.keys(PRESETS).join('、')}`
-  if ((fact !== undefined && !isHandling(fact)) || (plan !== undefined && !isHandling(plan))) return 'fact、plan 只能是 auto、draft、me'
+  if (typeof doc !== 'string' || !doc) return '要写明改哪份文档：doc 用 list 返回的 doc'
+  if (preset !== undefined && !Object.hasOwn(PRESETS, String(preset))) return `preset 只有 ${Object.keys(PRESETS).join('、')}`
+  if (how !== undefined && !isHandling(how)) return 'how 只能是 auto、draft、me'
+  if (how !== undefined && kind === undefined) return 'how 是按哪类事设的，要写 kind'
+  if (kind !== undefined && !names.includes(String(kind))) return names.length > 0 ? `kind 只有 ${names.join('、')}` : '用户在这份文档里还没有确认过的约定，没有类可以设'
+  if (kind !== undefined && how === undefined && when === undefined) return '这类事要改什么：how 怎么处理，when 什么时候提醒'
   const isWhen = when === undefined || when === 'now' || when === 'idle' || (Array.isArray(when) && when.length > 0 && when.every(c => nextAt(String(c), now) !== undefined))
   if (!isWhen) return 'when 只能是 now、idle，或 HH:MM 的列表'
+  const times = when === undefined ? {} : { when: Array.isArray(when) ? when.map(c => String(c).trim().replace('：', ':')).sort() : (when as When) }
   const base = settingOf(old, doc)
   next.docs[doc] = {
     ...base,
     ...(preset === undefined ? {} : PRESETS[String(preset)]),
-    ...(when === undefined ? {} : { when: Array.isArray(when) ? when.map(c => String(c).trim().replace('：', ':')).sort() : (when as When) }),
-    ...(fact === undefined ? {} : { fact: fact as Handling }),
-    ...(plan === undefined ? {} : { plan: plan as Handling }),
+    ...(kind === undefined ? times : {}),
     ...(urgent === undefined ? {} : { urgent: String(urgent).trim() || undefined }),
   }
+  const done = kind === undefined ? next : setKind(next, doc, String(kind), { ...times, ...(isHandling(how) ? { how } : {}) })
   // 说了这份怎么提醒，就是要看它。
-  return isIgnored(next, doc) ? ignoreDoc(next, doc, false) : next
+  return isIgnored(done, doc) ? ignoreDoc(done, doc, false) : done
 }

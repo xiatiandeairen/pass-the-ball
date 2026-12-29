@@ -1,5 +1,5 @@
-constraint: 有几件事时提醒只占一行，写着件数和“展开”，有认不出的行也写在这一行；点开看明细，能收起，都办完了自动收起；只有一件时直接显示那件；我设过要马上叫的，不用点开就看得到；还攒着的也并进这一行
-why: 每个会话都会显示提醒，占好几行会打断手头的事
+constraint: 不管有几件、内容多长，提醒平时只占一行，只写类型、谁、哪份文档，几件时写每种类型各几件，有认不出的行、还攒着的也在这一行；我设过要马上叫的那件写在最前，不用点开就知道是哪件；点“看”才看得到全文和按钮，能收起，都办完了自动收起；系统通知也只写类型和谁
+why: 每个会话都会显示提醒，占好几行或摊开一大段字，都会打断手头的事
 type: test
 tests:
 - av_band_is_one_line_until_opened
@@ -8,3 +8,6 @@ tests:
 - av_band_folds_again_when_empty
 - av_band_shows_broken_rows_when_folded
 - av_band_counts_waiting_in_the_same_line
+- av_band_stays_one_line_however_long
+gaps:
+- 真终端里一行放不下时怎么截断：测试只看有几个元素和写了什么，不看画出来的样子
